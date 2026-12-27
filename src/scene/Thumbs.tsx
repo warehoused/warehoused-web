@@ -2,12 +2,14 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { create } from 'zustand';
 import { SITE_LAYOUTS } from '@warehoused/contracts';
-import { Forklift, liveries, Pallet, Truck, Warehouse, type PalletLook } from '@warehoused/ui/models';
+import { Checker, Forklift, liveries, ReachTruck, Pallet, Truck, Warehouse, type PalletLook } from '@warehoused/ui/models';
 
 const useThumbs = create<{ images: Record<string, string> }>(() => ({ images: {} }));
 const subjects: { key: string; scale: number; y: number; node: ReactElement }[] = [
   ...Object.keys(liveries).map((c) => ({ key: `truck:${c}`, scale: 0.98, y: 2.3, node: <Truck carrier={c} /> })),
   { key: 'forklift', scale: 2, y: 1.6, node: <Forklift carrying="carton" /> },
+  { key: 'reach', scale: 1.75, y: 2, node: <ReachTruck carrying="white" /> },
+  { key: 'checker', scale: 3, y: 1.2, node: <Checker /> },
   ...(['carton', 'blue', 'white', 'crate', 'drum'] as PalletLook[]).map((l) => ({ key: `pallet:${l}`, scale: 3.9, y: 0.9, node: <Pallet look={l} /> })),
   ...SITE_LAYOUTS.map((s) => ({ key: `site:${s.id}`, scale: 0.145, y: 6, node: <Warehouse kind={s.kind} width={s.building.width} depth={s.building.depth} height={s.building.height} wallZ={s.building.depth / 2} doors={[-13, 0, 13]} open={[false, false, false]} /> })),
 ];

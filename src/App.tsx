@@ -8,6 +8,7 @@ import { Detail } from './panels/Detail';
 import { Login } from './panels/Login';
 import { Ops } from './panels/Ops';
 import { CameraTools, Kpis } from './panels/Overview';
+import { InsideTools } from './panels/Inside';
 import { TopBar } from './panels/TopBar';
 import { Tracking } from './panels/Tracking';
 import { moveCamera } from './scene/Camera';
@@ -22,7 +23,9 @@ function useShortcuts() {
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input, textarea, dialog')) return;
       const s = useStore.getState();
-      if (e.key === 'Escape') s.select(s.siteId ? { type: 'site', id: s.siteId } : null, false);
+      if (e.key === 'Escape' && s.inside && s.selection?.type === 'site') s.setInside(false);
+      else if (e.key === 'Escape') s.select(s.siteId ? { type: 'site', id: s.siteId } : null, false);
+      else if (e.key === 'i') s.setInside(!s.inside);
       else if (e.key === 'h') moveCamera('home');
       else if (e.key === 'f' && (s.selection?.type === 'truck' || s.selection?.type === 'forklift')) useStore.setState({ follow: !s.follow });
       else if (e.key === '0') s.openSite(null);
@@ -45,7 +48,7 @@ function Dashboard({ onSignedOut }: { onSignedOut: () => void }) {
       <div className="pointer-events-none absolute inset-0 z-10 flex flex-col">
         <TopBar onAudit={() => setAudit(true)} onSignOut={() => { void post('auth/logout').catch(() => undefined).finally(onSignedOut); }} />
         <div className="flex min-h-0 flex-1 flex-col justify-between gap-2 p-2 sm:p-3 lg:flex-row lg:gap-4 lg:p-4">
-          <div className="flex min-w-0 flex-1 flex-col justify-between"><div className="flex items-start justify-between gap-3"><Kpis /><div className="hidden sm:block"><CameraTools /></div></div><div className="max-w-[760px]"><Tracking /></div></div>
+          <div className="flex min-w-0 flex-1 flex-col justify-between"><div><div className="flex items-start justify-between gap-3"><Kpis /><div className="hidden sm:block"><CameraTools /></div></div><InsideTools /></div><div className="max-w-[760px]"><Tracking /></div></div>
           <div className="flex max-h-[52vh] w-full flex-col justify-between gap-2 lg:max-h-none lg:w-[372px]"><div className="flex min-h-0 flex-col"><Detail /></div><div className="shrink-0 max-lg:hidden"><Ops /></div></div>
         </div>
       </div>
@@ -63,12 +66,12 @@ export function App() {
     void Promise.all([
       api<{ demo: boolean; contractVersion: string }>('meta').then((m) => {
         useStore.setState({ demo: m.demo });
-        if (m.contractVersion.split('.')[0] !== CONTRACT_VERSION.split('.')[0]) console.warn(`API contract ${m.contractVersion} does not match this app (${CONTRACT_VERSION})`);
+        if (m.contractVersion !== CONTRACT_VERSION) console.warn(`API contract ${m.contractVersion} does not match this app (${CONTRACT_VERSION})`);
       }).catch(() => undefined),
       api<UserDto>('auth/me').then((u) => useStore.setState({ user: u })).catch(() => undefined),
     ]).then(() => setChecked(true));
   }, []);
-  const signedOut = useCallback(() => { client.clear(); useStore.setState({ user: null, ready: false, link: 'connecting', selection: null, siteId: null }); }, [client]);
+  const signedOut = useCallback(() => { client.clear(); useStore.setState({ user: null, ready: false, link: 'connecting', selection: null, siteId: null, inside: false, interior: null, tab: 'docks' }); }, [client]);
   if (!checked) return null;
   return user ? <Dashboard onSignedOut={signedOut} /> : <Login demo={demo} onSignedIn={(u) => useStore.setState({ user: u })} />;
 }

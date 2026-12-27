@@ -1,12 +1,26 @@
-import type { ServerMessage } from '@warehoused/contracts';
-import { refreshSession } from '../api/client';
+import type { InteriorDto, ServerMessage } from '@warehoused/contracts';
+import { api, refreshSession } from '../api/client';
 import { useStore } from './store';
 
 /** Keeps the live socket open while someone is signed in. Returns a function that closes it. */
 export function connectLive(onSignedOut: () => void) {
   let socket: WebSocket | null = null, stopped = false, attempts = 0, seq = 0, timer: ReturnType<typeof setTimeout>;
 
+  /** Building this connection was last told about. */
+  let viewing: string | null = null;
+  const view = () => {
+    const s = useStore.getState(), want = s.ready && s.link === 'live' && s.inside ? s.siteId : null;
+    if (want === viewing || socket?.readyState !== WebSocket.OPEN) return;
+    viewing = want;
+    socket.send(JSON.stringify({ t: 'view', siteId: want }));
+    if (want) load(want);
+  };
+  const load = (siteId: string) => void api<InteriorDto>(`sites/${siteId}/interior`).then((d) => { if (viewing === siteId) useStore.getState().loadInterior(d); })
+    .catch((e: Error) => { if (viewing === siteId) useStore.getState().toast('bad', `The inside could not be loaded: ${e.message}`); });
+  const unwatch = useStore.subscribe(view);
+
   const open = () => {
+    viewing = null;
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     let opened = false;
     socket.onopen = () => { opened = true; attempts = 0; socket!.send('{"t":"sync"}'); };
@@ -19,6 +33,8 @@ export function connectLive(onSignedOut: () => void) {
         seq = message.seq;
       }
       useStore.getState().apply(message);
+      // After a gap the positions may be stale too.
+      if (message.t === 'snapshot' && viewing) load(viewing);
     };
     socket.onclose = async () => {
       if (stopped) return;
@@ -33,5 +49,5 @@ export function connectLive(onSignedOut: () => void) {
     };
   };
   open();
-  return () => { stopped = true; clearTimeout(timer); socket?.close(); };
+  return () => { stopped = true; unwatch(); clearTimeout(timer); socket?.close(); };
 }

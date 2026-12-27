@@ -1,9 +1,10 @@
 import { ChevronRight, ClipboardCheck, PackageCheck, PackageOpen, Truck, Warehouse } from 'lucide-react';
-import type { ShipmentDto, VisitDto } from '@warehoused/contracts';
+import type { ReceiptDto, ShipmentDto, VisitDto } from '@warehoused/contracts';
 import { Badge, Panel, Stepper, type Step } from '@warehoused/ui';
 import { Thumb } from '../scene/Thumbs';
-import { minutesLeft, time, truckStatus } from '../state/format';
+import { minutesLeft, receiptStatus, time, truckStatus } from '../state/format';
 import { useClock, useTelemetry } from '../state/hooks';
+import { motion } from '../state/motion';
 import { useRows, useStore } from '../state/store';
 
 export function trackingSteps(s: ShipmentDto, visit: VisitDto | undefined, eta: string | undefined): Step[] {
@@ -20,9 +21,34 @@ export function trackingSteps(s: ShipmentDto, visit: VisitDto | undefined, eta: 
   }));
 }
 
+export function receiptSteps(r: ReceiptDto, eta: string | undefined): Step[] {
+  const count = (...states: ReceiptDto['lines'][number]['state'][]) => r.lines.filter((l) => !states.includes(l.state)).length, all = r.lines.length;
+  const unloaded = count('expected'), checked = count('expected', 'unloaded'), finished = count('expected', 'unloaded', 'checked');
+  const current = r.status === 'closed' ? 4 : r.status === 'expected' ? 0 : unloaded < all ? 1 : checked < all ? 2 : 3;
+  const labels = [r.arrivedAt ? 'Arrived' : 'Expected', `Unloaded ${unloaded}/${all}`, `Checked ${checked}/${all}`, `Put away ${finished}/${all}`];
+  const notes = [r.arrivedAt ? time(r.arrivedAt) : eta ? `ETA ${time(eta)}` : '', '', r.checkedAt ? time(r.checkedAt) : '', r.closedAt ? time(r.closedAt) : ''], icons = [Truck, PackageOpen, ClipboardCheck, Warehouse];
+  return labels.map((label, i) => ({ label, note: notes[i]!, icon: icons[i]!, state: i < current ? 'done' : i === current ? 'current' : 'todo' }));
+}
+function ReceiptTracking({ r, eta }: { r: ReceiptDto; eta: string | undefined }) {
+  const select = useStore((s) => s.select);
+  return (
+    <Panel aria-label="Delivery tracking" className="pointer-events-auto hidden items-stretch gap-3 p-3 lg:flex">
+      <div className="min-w-0 flex-1">
+        <div className="mb-2 flex items-baseline justify-between gap-3 px-1"><h2 className="text-[15px] font-bold">Delivery tracking</h2><span className="truncate text-xs text-ink-2">From {r.supplier}</span></div>
+        <Stepper steps={receiptSteps(r, eta)} />
+      </div>
+      <button type="button" onClick={() => select({ type: 'receipt', id: r.id })} className="flex w-48 shrink-0 items-center gap-2 rounded-lg bg-sunken p-2 text-left outline-none hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
+        <span className="min-w-0 flex-1"><span className="block text-[13px] font-bold">{r.id}</span><span className="block truncate text-xs text-ink-2">{r.truckId} · {r.lines.length} pallets</span>
+          <span className="mt-1 block">{r.openIssues ? <Badge tone="warn">{r.openIssues} to decide</Badge> : <Badge tone={receiptStatus[r.status][1]}>{receiptStatus[r.status][0]}</Badge>}</span></span>
+        <ChevronRight size={15} className="text-ink-3" />
+      </button>
+    </Panel>
+  );
+}
+
 export function Tracking() {
   const shipments = useRows('shipment'), trucks = useRows('truck'), visits = useRows('visit');
-  const { selection, siteId, select } = useStore();
+  const { selection, siteId, select, inside } = useStore(), receipts = useRows('receipt');
   const visitOf = (truckId: string) => Object.values(visits).find((v) => v.truckId === truckId);
   let shipment: ShipmentDto | undefined;
   if (selection?.type === 'shipment') shipment = shipments[selection.id];
@@ -34,6 +60,11 @@ export function Tracking() {
     shipment = here.sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id))[0];
   }
   const live = useTelemetry(shipment?.truckId ?? null), clock = useClock();
+  if (inside && siteId) {
+    const chosen = selection?.type === 'receipt' ? receipts[selection.id] : undefined, order = ['checking', 'putaway', 'unloading', 'expected', 'closed'];
+    const receipt = chosen ?? Object.values(receipts).filter((r) => r.siteId === siteId).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.id.localeCompare(b.id))[0];
+    return receipt ? <ReceiptTracking r={receipt} eta={motion.latest(receipt.truckId)?.eta} /> : null;
+  }
   if (!shipment) return null;
   const truck = trucks[shipment.truckId], visit = visitOf(shipment.truckId), left = minutesLeft(live?.eta, clock), status = truck && truckStatus[truck.status];
   return (

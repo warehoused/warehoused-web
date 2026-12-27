@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { dockedPose, parseDockId, siteLayout, toWorld, type AuditDto, type DockDto, type Snapshot, type VisitDto } from '@warehoused/contracts';
+import { dockedPose, parseDockId, siteLayout, toWorld, type AisleDto, type AuditDto, type DockDto, type MovementDto, type PalletDto, type PlaceDto, type ReceiptDto, type Snapshot, type VisitDto } from '@warehoused/contracts';
 
-type Hook = { warehoused: { motion: { latest(id: string): { x: number; z: number } | null }; useStore: { getState(): { entities: { [K in keyof Snapshot['entities']]: Record<string, Snapshot['entities'][K][number]> } } } } };
+type Hook = { warehoused: { motion: { latest(id: string): { x: number; z: number } | null }; useStore: { getState(): { interior: { places: Record<string, PlaceDto> } | null; entities: { [K in keyof Snapshot['entities']]: Record<string, Snapshot['entities'][K][number]> } } } } };
 
 async function signIn(page: Page, role: string) {
   const { users } = JSON.parse(readFileSync('.demo/e2e/demo-credentials.json', 'utf8')) as { users: { email: string; password: string; role: string }[] };
@@ -95,4 +95,88 @@ test('signing out ends the session', async ({ page }) => {
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Password')).toBeVisible();
   expect(await page.evaluate(async () => (await fetch('/api/v1/auth/me')).status)).toBe(401);
+});
+
+const fetched = <T,>(page: Page, path: string) => page.evaluate(async (p) => (await fetch(`/api/v1/${p}`)).json(), path) as Promise<T>;
+const ranks = ['WH-01', 'WH-02', 'WH-03', 'WH-04', 'WH-05'];
+
+test('a pallet moved by hand shows the same place in the rack, the panel, the history and the 3D view', async ({ page }) => {
+  test.setTimeout(process.env.CI ? 300_000 : 150_000);
+  await signIn(page, 'manager');
+  await page.keyboard.press('2');
+  await page.keyboard.press('i');
+  await expect(page.getByRole('region', { name: 'Rack colours' })).not.toContainText('Loading');
+  await page.getByRole('region', { name: 'Millbrook DC details' }).getByRole('button', { name: 'Aisle H' }).click();
+  // Frozen peas are stored in the frozen aisles only.
+  const position = page.getByRole('gridcell').getByRole('button', { name: /Frozen Peas/ }).first();
+  await position.click();
+  await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
+  const panel = page.getByRole('region', { name: 'Frozen Peas 10 kg details' });
+  const palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
+  await panel.getByRole('button', { name: 'Choose another position' }).click();
+  const option = panel.getByRole('listitem').filter({ hasText: 'Recommended' });
+  await expect(option).toContainText('Frozen area');
+  const target = (await option.locator('p').first().innerText()).replace('Recommended', '').trim();
+  await option.getByRole('button', { name: 'Use' }).click();
+  await expect(page.getByText(`${palletId} goes to ${target}`)).toBeVisible();
+  await post(page, 'demo/speed', { speed: 10 });
+  await expect(panel.getByRole('button', { name: target })).toBeVisible({ timeout: 90_000 });
+  await post(page, 'demo/speed', { speed: 1 });
+  const pallet = await fetched<PalletDto>(page, `pallets/${palletId}`), history = await fetched<MovementDto[]>(page, `movements?siteId=WH-02&palletId=${palletId}`);
+  expect(pallet.status).toBe('stored');
+  expect(history[0]).toMatchObject({ kind: 'putaway', to: pallet.placeId });
+  await expect.poll(() => page.evaluate((id) => (window as unknown as Hook).warehoused.useStore.getState().interior?.places[id]?.palletId, pallet.placeId!)).toBe(palletId);
+});
+
+test('a delivery is received, and its differences wait for a decision', async ({ page }) => {
+  test.setTimeout(process.env.CI ? 420_000 : 240_000);
+  await signIn(page, 'manager');
+  await post(page, 'demo/speed', { speed: 10 });
+  // Differences are rare, so any site will do.
+  let receipt: ReceiptDto | undefined;
+  await expect.poll(async () => { receipt = (await fetched<ReceiptDto[]>(page, 'receipts')).find((r) => r.lines.some((l) => l.issue && l.issue !== 'damaged' && !l.resolution)); return !!receipt; }, { timeout: process.env.CI ? 330_000 : 190_000, intervals: [1000] }).toBe(true);
+  await post(page, 'demo/speed', { speed: 1 });
+  await page.keyboard.press(String(ranks.indexOf(receipt!.siteId) + 1));
+  await page.keyboard.press('i');
+  await page.getByRole('tabpanel').getByRole('button', { name: new RegExp(receipt!.id) }).click();
+  const panel = page.getByRole('region', { name: `${receipt!.id} details` }), accept = panel.getByRole('button', { name: /^Accept count/ }).first();
+  await expect(panel).toContainText('to decide');
+  const line = receipt!.lines.find((l) => l.issue && l.issue !== 'damaged' && !l.resolution)!;
+  await accept.click();
+  await expect(page.getByText('Counted quantity accepted')).toBeVisible();
+  const after = await fetched<ReceiptDto>(page, `receipts/${receipt!.id}`);
+  expect(after.lines.find((l) => l.palletId === line.palletId)?.resolution).toBe('accepted');
+});
+
+test('a manager sets up an aisle, but not against the stock in it', async ({ page }) => {
+  await signIn(page, 'manager');
+  await page.keyboard.press('3');
+  await page.keyboard.press('i');
+  await page.getByRole('region', { name: 'Frostvale Cold Store details' }).getByRole('button', { name: 'Aisle C' }).click();
+  const panel = page.getByRole('region', { name: 'Aisle C details' });
+  await panel.getByLabel('Temperature area').selectOption('frozen');
+  await expect(panel).toContainText('Empty the aisle first');
+  await expect(panel.getByRole('button', { name: 'Apply change' })).toBeDisabled();
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await panel.getByLabel('Preferred products').selectOption('slow');
+  await panel.getByRole('button', { name: 'Apply change' }).click();
+  await expect(page.getByText('Aisle C was changed')).toBeVisible();
+  expect((await fetched<AisleDto[]>(page, 'aisles')).find((a) => a.id === 'WH-03-C')?.speed).toBe('slow');
+});
+
+test('a viewer can look inside but not change anything there', async ({ page }) => {
+  await signIn(page, 'viewer');
+  await page.getByRole('button', { name: 'Look inside', exact: true }).click();
+  await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle A' }).click();
+  const grid = page.getByRole('grid');
+  await expect(grid).toBeVisible();
+  await expect(page.getByLabel('Rack levels')).toHaveCount(0);
+  // The rack front works with the keyboard alone.
+  await grid.getByRole('button').last().focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: /level 1 details/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Rack colours' })).toHaveCount(0);
 });

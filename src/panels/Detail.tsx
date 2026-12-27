@@ -1,19 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Crosshair, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import type { DockDto, ForkliftDto, PalletDto, ShipmentDto, Suggestion, TruckDto } from '@warehoused/contracts';
+import { AREA_INFO, placeName, type DockDto, type ForkliftDto, type PalletDto, type ShipmentDto, type Suggestion, type TruckDto } from '@warehoused/contracts';
 import { Badge, Button, cx, IconButton, KeyValue, LinkButton, Panel, Progress, type Tone } from '@warehoused/ui';
 import { api, post } from '../api/client';
 import { Thumb } from '../scene/Thumbs';
-import { dateTime, dockStatus, forkliftStatus, minutesLeft, number, palletStatus, shipmentStatus, time, truckStatus } from '../state/format';
+import { bay, dateTime, dockStatus, equipmentName, forkliftStatus, minutesLeft, number, palletStatus, shipmentStatus, taskText, time, truckStatus } from '../state/format';
 import { useCan, useClock, useCommand, useTelemetry } from '../state/hooks';
 import { useRows, useStore } from '../state/store';
-import { taskText } from './Ops';
+import { AisleDetail, AreaList, History, PlaceDetail, ReceiptDetail } from './Storage';
 
-const bay = (id: string) => `Bay ${id.split('-D')[1]}`;
-const version = (n: number) => ({ expectedVersion: n });
+export const version = (n: number) => ({ expectedVersion: n });
 
-function Shell({ thumb, eyebrow, title, subtitle, status, children, vehicle }: { thumb: string; eyebrow: string; title: string; subtitle: string; status?: readonly [string, Tone]; children: ReactNode; vehicle?: boolean }) {
+export function Shell({ thumb, eyebrow, title, subtitle, status, children, vehicle }: { thumb: string; eyebrow: string; title: string; subtitle: string; status?: readonly [string, Tone]; children: ReactNode; vehicle?: boolean }) {
   const { siteId, openSite, selection, follow } = useStore();
   const isSite = selection?.type === 'site';
   return (
@@ -33,7 +32,7 @@ function Shell({ thumb, eyebrow, title, subtitle, status, children, vehicle }: {
 }
 
 /** Options ranked by the API, each with the reasons behind its place. */
-function Suggestions({ path, label, action, busy, onPick }: { path: string; label: (id: string) => string; action: string; busy: boolean; onPick: (id: string) => void }) {
+export function Suggestions({ path, label, action, busy, onPick }: { path: string; label: (id: string) => string; action: string; busy: boolean; onPick: (id: string) => void }) {
   const { data, error, isLoading } = useQuery({ queryKey: ['suggest', path], queryFn: () => api<Suggestion[]>(path), refetchInterval: 4000 });
   if (isLoading) return <p className="py-2 text-sm text-ink-2">Ranking the options…</p>;
   if (error) return <p className="py-2 text-sm text-bad">{error.message}</p>;
@@ -49,12 +48,12 @@ function Suggestions({ path, label, action, busy, onPick }: { path: string; labe
     </ul>
   );
 }
-const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="mt-3"><h3 className="mb-1.5 text-[13px] font-bold">{title}</h3>{children}</section>;
+export const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="mt-3"><h3 className="mb-1.5 text-[13px] font-bold">{title}</h3>{children}</section>;
 
 function SiteDetail({ id }: { id: string }) {
   const site = useStore((s) => s.sites.find((x) => x.id === id)), select = useStore((s) => s.select), k = useRows('kpi')[id];
   const docks = Object.values(useRows('dock')).filter((d) => d.siteId === id), stock = Object.values(useRows('stock')).filter((l) => l.siteId === id).sort((a, b) => a.sku.localeCompare(b.sku));
-  const forklifts = Object.values(useRows('forklift')).filter((f) => f.siteId === id), tasks = useRows('task');
+  const { inside, setInside } = useStore(), forklifts = Object.values(useRows('forklift')).filter((f) => f.siteId === id).sort((a, b) => a.id.localeCompare(b.id)), tasks = useRows('task');
   if (!site || !k) return null;
   const used = docks.filter((d) => d.status === 'occupied').length;
   const box = (label: string, value: ReactNode, bar?: ReactNode) => <div className="rounded-lg bg-sunken p-2"><p className="text-xs text-ink-2">{label}</p><p className="text-base font-bold tabular-nums">{value}</p>{bar}</div>;
@@ -65,12 +64,14 @@ function SiteDetail({ id }: { id: string }) {
         {box('Bays in use', <>{used}<span className="text-xs font-medium text-ink-2"> of {docks.length}</span></>, <Progress label="Bays in use" value={used} max={docks.length} tone="good" className="mt-1" />)}
         {box('Open shipments', k.openShipments)}{box('Delivered, 24 h', k.deliveredToday)}
       </div>
+      <Button variant={inside ? 'secondary' : 'primary'} className="mt-2 w-full" onClick={() => setInside(!inside)}>{inside ? 'Back to the yard' : 'Look inside'}</Button>
+      <Section title="Temperature areas"><AreaList siteId={id} /></Section>
       <Section title="Inventory">
         <ul className="divide-y divide-line">{stock.map((l) => (
           <li key={l.skuId} className="flex items-center gap-2 py-1"><Thumb name={`pallet:${l.look}`} size={26} /><span className="min-w-0 flex-1 truncate text-[13px]">{l.sku}</span><span className="text-[13px] font-semibold tabular-nums">{number(l.pallets)}</span><Badge tone={l.status === 'in_stock' ? 'good' : l.status === 'low' ? 'warn' : 'bad'} className="w-17 justify-center">{l.status === 'in_stock' ? 'In stock' : l.status === 'low' ? 'Low' : 'Out'}</Badge></li>
         ))}</ul>
       </Section>
-      <Section title="Forklifts">
+      <Section title="Equipment">
         <ul>{forklifts.map((f) => <li key={f.id}><button type="button" onClick={() => select({ type: 'forklift', id: f.id })} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[13px] hover:bg-sunken"><span className="w-11 font-bold">{f.id}</span><span className="min-w-0 flex-1 truncate text-ink-2">{f.taskId && tasks[f.taskId] ? taskText(tasks[f.taskId]!) : f.operator}</span><Badge tone={forkliftStatus[f.status][1]}>{forkliftStatus[f.status][0]}</Badge></button></li>)}</ul>
       </Section>
     </Shell>
@@ -108,15 +109,15 @@ function ForkliftDetail({ forklift: f }: { forklift: ForkliftDto }) {
   const recall = useCommand(() => post(`forklifts/${f.id}/recall`, version(f.version)), () => `${f.id} is returning to its park`);
   const b = live?.b ?? 0;
   return (
-    <Shell vehicle thumb="forklift" eyebrow={`Forklift · ${f.siteId}`} title={f.id} subtitle={`${f.operator} · ${f.model}`} status={forkliftStatus[f.status]}>
-      <div className="mb-1 flex items-center gap-2"><Progress label="Battery" value={b} tone={b < 20 ? 'bad' : b < 40 ? 'warn' : 'good'} className="flex-1" /><span className="text-xs font-semibold tabular-nums">{Math.round(b)}% battery</span></div>
+    <Shell vehicle thumb={f.kind} eyebrow={`${equipmentName[f.kind]} · ${f.siteId}`} title={f.id} subtitle={`${f.operator} · ${f.model}`} status={forkliftStatus[f.status]}>
+      {f.kind !== 'checker' && <div className="mb-1 flex items-center gap-2"><Progress label="Battery" value={b} tone={b < 20 ? 'bad' : b < 40 ? 'warn' : 'good'} className="flex-1" /><span className="text-xs font-semibold tabular-nums">{Math.round(b)}% battery</span></div>}
       <KeyValue rows={[
         ['Task', task ? taskText(task) : 'None'], ['Pallet', task ? <LinkButton key="p" onClick={() => select({ type: 'pallet', id: task.palletId })}>{pallet?.sku ?? task.palletId}</LinkButton> : 'None'],
-        ['Speed', `${(live?.v ?? 0).toFixed(1)} km/h`], ['Moves so far', f.movesToday], ['Assigned bay', f.dockId ? bay(f.dockId) : 'Any'],
+        ['Speed', `${(live?.v ?? 0).toFixed(1)} km/h`], ['Moves so far', f.movesToday], ...(f.kind === 'forklift' ? [['Assigned bay', f.dockId ? bay(f.dockId) : 'Any']] as [string, ReactNode][] : []),
       ]} />
-      {operator && f.status !== 'fault' && (
-        <Section title="Send to a bay">
-          <div className="flex gap-1.5">{docks.map((d) => <Button key={d.id} className="flex-1" aria-label={`Send to ${d.name}`} variant={f.dockId === d.id ? 'primary' : 'secondary'} disabled={dispatch.isPending || f.dockId === d.id} onClick={() => dispatch.mutate(d.id)}>{d.index + 1}</Button>)}</div>
+      {operator && f.kind !== 'checker' && f.status !== 'fault' && (
+        <Section title={f.kind === 'forklift' ? 'Send to a bay' : 'Work'}>
+          {f.kind === 'forklift' && <div className="flex gap-1.5">{docks.map((d) => <Button key={d.id} className="flex-1" aria-label={`Send to ${d.name}`} variant={f.dockId === d.id ? 'primary' : 'secondary'} disabled={dispatch.isPending || f.dockId === d.id} onClick={() => dispatch.mutate(d.id)}>{d.index + 1}</Button>)}</div>}
           <Button className="mt-1.5 w-full" disabled={recall.isPending || f.status === 'recalled' || f.status === 'charging'} onClick={() => recall.mutate(undefined)}>Recall to park</Button>
         </Section>
       )}
@@ -138,6 +139,16 @@ function DockDetail({ dock: d }: { dock: DockDto }) {
     </Shell>
   );
 }
+/** Rack positions the API recommends. Folded away, because most pallets are fine where they are. */
+function PutawayChoice({ p }: { p: PalletDto }) {
+  const [open, setOpen] = useState(p.status === 'received');
+  const put = useCommand((placeId: string) => post(`pallets/${p.id}/putaway`, { placeId, ...version(p.version) }), (_, placeId) => `${p.id} goes to ${placeName(placeId)}`);
+  return (
+    <Section title="Rack position">
+      {open ? <Suggestions path={`pallets/${p.id}/places`} label={placeName} action="Use" busy={put.isPending} onPick={(id) => put.mutate(id)} /> : <Button className="w-full" onClick={() => setOpen(true)}>Choose another position</Button>}
+    </Section>
+  );
+}
 function PalletDetail({ id }: { id: string }) {
   const live = useRows('pallet')[id], pallets = useRows('pallet'), operator = useCan('operator'), [slot, setSlot] = useState<number | null>(null);
   const { data, error } = useQuery({ queryKey: ['pallet', id], queryFn: () => api<PalletDto>(`pallets/${id}`), refetchInterval: 5000 });
@@ -147,13 +158,15 @@ function PalletDetail({ id }: { id: string }) {
   const taken = new Set(Object.values(pallets).filter((x) => x.siteId === p.siteId && x.slot !== null).map((x) => x.slot));
   return (
     <Shell thumb={`pallet:${p.look}`} eyebrow={`Pallet · ${p.category}`} title={p.sku} subtitle={`${p.id} · ${p.skuId}`} status={palletStatus[p.status]}>
-      <KeyValue rows={[['Quantity', `${number(p.units)} units`], ['Gross weight', `${number(p.weightKg)} kg`], ['Site', p.siteId ?? 'None'], ['Location', p.location], ['Lot', p.lot], ['Received', dateTime(p.receivedAt)]]} />
-      {operator && (p.status === 'stored' || p.status === 'staged') && (
+      <KeyValue rows={[['Quantity', `${number(p.units)} units`], ['Gross weight', `${number(p.weightKg)} kg`], ['Site', p.siteId ?? 'None'], ['Location', p.placeId ? <LinkButton key="w" onClick={() => useStore.getState().select({ type: 'place', id: p.placeId! })}>{placeName(p.placeId)}</LinkButton> : p.location], ['Area', AREA_INFO[p.area].name], ['Lot', p.lot], ['Received', dateTime(p.receivedAt)]]} />
+      {operator && (p.status === 'stored' || p.status === 'received') && <PutawayChoice p={p} />}
+      {operator && p.area === 'dry' && (p.status === 'stored' || p.status === 'staged') && (
         <Section title="Move to a yard slot">
           <div className="grid grid-cols-9 gap-1">{Array.from({ length: 9 }, (_, i) => <button key={i} type="button" aria-label={`Slot S${i + 1}${taken.has(i) ? ', taken' : ''}`} aria-pressed={slot === i} disabled={taken.has(i)} onClick={() => setSlot(i)} className={cx('h-8 rounded-md text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-3', slot === i ? 'bg-brand text-white' : 'bg-sunken hover:bg-brand-soft')}>{i + 1}</button>)}</div>
           <div className="mt-1.5 flex gap-1.5"><Button variant="primary" className="flex-1" disabled={slot === null || taken.has(slot) || move.isPending} onClick={() => move.mutate(slot!)}>Move</Button>{p.status === 'staged' && <Button className="flex-1" disabled={move.isPending} onClick={() => move.mutate('storage')}>Back to storage</Button>}</div>
         </Section>
       )}
+      {p.siteId && <History siteId={p.siteId} filter={`palletId=${p.id}`} />}
     </Shell>
   );
 }
@@ -195,6 +208,9 @@ export function Detail() {
   if (!selection) return siteId ? <SiteDetail id={siteId} /> : <NetworkDetail />;
   const { type, id } = selection;
   if (type === 'site') return <SiteDetail id={id} />;
+  if (type === 'place') return <PlaceDetail key={id} id={id} />;
+  if (type === 'aisle') return <AisleDetail key={id} id={id} />;
+  if (type === 'receipt') return <ReceiptDetail key={id} id={id} />;
   if (type === 'pallet') return <PalletDetail key={id} id={id} />;
   if (type === 'shipment') return <ShipmentDetail key={id} id={id} />;
   if (type === 'truck') return entities.truck[id] ? <TruckDetail key={id} truck={entities.truck[id]} /> : null;

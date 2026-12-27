@@ -1,8 +1,8 @@
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import type { Group } from 'three';
 import type { ForkliftDto, TruckDto } from '@warehoused/contracts';
-import { Forklift, Truck } from '@warehoused/ui/models';
+import { Checker, Forklift, ReachTruck, Truck } from '@warehoused/ui/models';
 import { forkliftStatus, truckStatus } from '../state/format';
 import { motion } from '../state/motion';
 import { useRows, useStore } from '../state/store';
@@ -50,16 +50,18 @@ function LiveForklift({ forklift }: { forklift: ForkliftDto }) {
   const ref = usePose(forklift.id), { hover, handlers } = usePick('forklift', forklift.id);
   const selected = useStore((s) => s.selection?.type === 'forklift' && s.selection.id === forklift.id);
   const carrying = useSyncExternalStore(motion.subscribe, () => motion.latest(forklift.id)?.c ?? null);
+  const read = useCallback(() => motion.sample(forklift.id), [forklift.id]);
   return (
     <group ref={ref} {...handlers}>
-      <Forklift carrying={carrying} />
-      {(selected || hover) && <Brackets size={[2.4, 3.5, 4.4]} offsetZ={0.4} color={selected ? '#1d5bee' : '#7fa3f7'} />}
-      {(selected || hover) && <Label y={4.6}>{forklift.id} · {forkliftStatus[forklift.status][0]}</Label>}
+      {forklift.kind === 'reach' ? <ReachTruck carrying={carrying} read={read} /> : forklift.kind === 'checker' ? <Checker /> : <Forklift carrying={carrying} />}
+      {(selected || hover) && <Brackets size={forklift.kind === 'checker' ? [1.4, 2.7, 1.4] : [2.4, forklift.kind === 'reach' ? 4.4 : 3.5, 4.4]} offsetZ={forklift.kind === 'checker' ? 0 : 0.4} color={selected ? '#1d5bee' : '#7fa3f7'} />}
+      {(selected || hover) && <Label y={forklift.kind === 'reach' ? 5.6 : 4.6}>{forklift.id} · {forkliftStatus[forklift.status][0]}</Label>}
       {forklift.status === 'fault' && <mesh position={[0, 4, 0]}><octahedronGeometry args={[0.55]} /><meshBasicMaterial color="#e0404d" /></mesh>}
     </group>
   );
 }
 export function Vehicles() {
-  const trucks = useRows('truck'), forklifts = useRows('forklift');
-  return <>{Object.values(trucks).map((t) => <LiveTruck key={t.id} truck={t} />)}{Object.values(forklifts).map((f) => <LiveForklift key={f.id} forklift={f} />)}</>;
+  const trucks = useRows('truck'), forklifts = useRows('forklift'), open = useStore((s) => (s.inside ? s.siteId : null));
+  // Equipment that never leaves a building is only drawn while its roof is off.
+  return <>{Object.values(trucks).map((t) => <LiveTruck key={t.id} truck={t} />)}{Object.values(forklifts).filter((f) => f.kind === 'forklift' || f.siteId === open).map((f) => <LiveForklift key={f.id} forklift={f} />)}</>;
 }

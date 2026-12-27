@@ -1,4 +1,4 @@
-import { Boxes, Clock, Home, Minus, Plus, RotateCcw, RotateCw, Truck } from 'lucide-react';
+import { Boxes, Clock, DoorOpen, Home, Minus, Plus, RotateCcw, RotateCw, Truck } from 'lucide-react';
 import { IconButton, Panel, StatCard } from '@warehoused/ui';
 import { moveCamera } from '../scene/Camera';
 import { number, signed } from '../state/format';
@@ -18,13 +18,15 @@ export function Kpis() {
   );
 }
 export function CameraTools() {
+  const { siteId, inside, setInside } = useStore();
   return (
     <Panel aria-label="Camera" className="pointer-events-auto flex flex-col p-1">
       <IconButton icon={Plus} label="Zoom in" onClick={() => moveCamera('in')} /><IconButton icon={Minus} label="Zoom out" onClick={() => moveCamera('out')} />
       <span className="mx-1.5 my-1 h-px bg-line" />
       <IconButton icon={RotateCcw} label="Rotate left" onClick={() => moveCamera('left')} /><IconButton icon={RotateCw} label="Rotate right" onClick={() => moveCamera('right')} />
       <span className="mx-1.5 my-1 h-px bg-line" />
-      <IconButton icon={Home} label="Whole site (H)" onClick={() => moveCamera('home')} />
+      <IconButton icon={Home} label={inside ? 'Whole building (H)' : 'Whole site (H)'} onClick={() => moveCamera('home')} />
+      {siteId && <IconButton icon={DoorOpen} label={inside ? 'Back to the yard (I)' : 'Look inside (I)'} active={inside} onClick={() => setInside(!inside)} />}
     </Panel>
   );
 }

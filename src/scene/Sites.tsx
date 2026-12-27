@@ -2,10 +2,11 @@ import { Html } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useMemo, useRef, useState } from 'react';
 import type { Mesh } from 'three';
-import { dockId, dockX, SITE_LAYOUTS, YARD, type PalletDto, type SiteLayout } from '@warehoused/contracts';
+import { dockId, dockX, parsePlace, SITE_LAYOUTS, YARD, type PalletDto, type SiteLayout } from '@warehoused/contracts';
 import { paint, Pallet, pinGeometry, Warehouse } from '@warehoused/ui/models';
 import { palletStatus } from '../state/format';
 import { useRows, useStore } from '../state/store';
+import { useMoves } from './moves';
 import { Brackets, Label } from './Marker';
 
 const pick = (e: ThreeEvent<MouseEvent>, run: () => void) => { if (e.delta > 4) return; e.stopPropagation(); run(); };
@@ -32,21 +33,24 @@ function YardPallet({ pallet, slot, low }: { pallet: PalletDto; slot: number; lo
 function Site({ layout }: { layout: SiteLayout }) {
   const { id, center, flipped, docks: count, building, kind } = layout;
   const docks = useRows('dock'), pallets = useRows('pallet'), stock = useRows('stock'), tasks = useRows('task');
+  const inside = useStore((s) => s.inside && s.siteId === id), moves = useMoves(id);
   const site = useStore((s) => s.sites.find((x) => x.id === id));
   const { select, openSite } = useStore.getState();
   const overview = useStore((s) => s.siteId === null);
   const selectedDock = useStore((s) => (s.selection?.type === 'dock' ? s.selection.id : null));
   const doors = useMemo(() => Array.from({ length: count }, (_, i) => dockX(layout, i)), [layout, count]);
   const yard = useMemo(() => {
-    const out: { pallet: PalletDto; slot: number }[] = Object.values(pallets).filter((p) => p.siteId === id && p.status === 'staged' && p.slot !== null).map((pallet) => ({ pallet, slot: pallet.slot! }));
-    // A pallet leaving its slot stays there until a forklift comes for it.
-    for (const t of Object.values(tasks)) if (t.siteId === id && t.kind === 'move' && t.from.type === 'slot' && t.status === 'pending') { const p = pallets[t.palletId]; if (p) out.push({ pallet: p, slot: t.from.slot }); }
+    const out: { pallet: PalletDto; slot: number }[] = [], slotOf = (placeId: string | null) => { const p = placeId ? parsePlace(placeId) : null; return p?.kind === 'yard' ? p.slot : null; };
+    for (const pallet of Object.values(pallets)) { const slot = pallet.siteId === id && !moves.taken.has(pallet.placeId ?? '') ? slotOf(pallet.placeId) : null; if (slot !== null) out.push({ pallet, slot }); }
+    for (const d of moves.dropped) { const slot = slotOf(d.placeId), pallet = pallets[d.palletId]; if (slot !== null && pallet) out.push({ pallet, slot }); }
     return out;
-  }, [pallets, tasks, id]);
+  }, [pallets, moves, id]);
+  /** Doors a forklift uses on its way between a lane and the yard. */
+  const passing = new Set(Object.values(tasks).flatMap((t) => (t.siteId === id && t.kind === 'move' && t.status === 'assigned' ? [t.from, t.to] : [])).flatMap((s) => { const p = s?.type === 'place' ? parsePlace(s.placeId) : null; return p?.kind === 'lane' ? [p.dock] : []; }));
   return (
     <group position={[center.x, 0, center.z]} rotation-y={flipped ? Math.PI : 0}>
-      <group onClick={(e) => pick(e, () => openSite(id))}>
-        <Warehouse kind={kind} width={building.width} depth={building.depth} height={building.height} wallZ={YARD.dockWallZ} doors={doors} open={doors.map((_, i) => ['reserved', 'occupied'].includes(docks[dockId(id, i)]?.status ?? ''))} />
+      <group onClick={(e) => { if (!inside) pick(e, () => openSite(id)); }}>
+        <Warehouse kind={kind} width={building.width} depth={building.depth} height={building.height} wallZ={YARD.dockWallZ} doors={doors} inside={inside} open={doors.map((_, i) => ['reserved', 'occupied'].includes(docks[dockId(id, i)]?.status ?? '') || passing.has(i))} />
       </group>
       {doors.map((x, i) => {
         const dock = docks[dockId(id, i)];

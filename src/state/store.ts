@@ -1,20 +1,24 @@
 import { create } from 'zustand';
-import { entityKey, type EntityMap, type EntityType, type ServerMessage, type SiteDto, type Snapshot, type UserDto } from '@warehoused/contracts';
+import { entityKey, parsePlace, type EntityMap, type EntityType, type InteriorDto, type PlaceDto, type ServerMessage, type SkuDto, type SiteDto, type Snapshot, type UserDto } from '@warehoused/contracts';
 import { motion } from './motion';
 
-export type SelectionType = 'site' | 'truck' | 'forklift' | 'pallet' | 'dock' | 'shipment';
+export type SelectionType = 'site' | 'truck' | 'forklift' | 'pallet' | 'dock' | 'shipment' | 'place' | 'aisle' | 'receipt';
 export interface Selection { type: SelectionType; id: string }
 export type Entities = { [K in EntityType]: Record<string, EntityMap[K]> };
-export type OpsTab = 'docks' | 'forklifts' | 'trucks';
+export type OpsTab = 'docks' | 'forklifts' | 'trucks' | 'receiving' | 'tasks' | 'equipment';
+export type ColourMode = 'product' | 'area' | 'status' | 'speed' | 'age' | 'fill';
+/** Positions of the building that is open. Loaded when it is opened, then kept current by the live feed. */
+export interface Interior { siteId: string; places: Record<string, PlaceDto>; skus: Record<string, SkuDto> }
 export interface Toast { id: number; tone: 'good' | 'bad'; text: string }
 
-const empty = (): Entities => ({ dock: {}, visit: {}, truck: {}, forklift: {}, task: {}, shipment: {}, pallet: {}, stock: {}, alert: {}, kpi: {} });
+const empty = (): Entities => ({ dock: {}, visit: {}, truck: {}, forklift: {}, task: {}, shipment: {}, pallet: {}, stock: {}, alert: {}, kpi: {}, receipt: {}, aisle: {}, place: {} });
 
 /** Finished things leave the live picture; their history stays in the API. */
 export function isGone(entity: EntityType, data: EntityMap[EntityType]): boolean {
   if (entity === 'visit') return (data as EntityMap['visit']).state === 'departed';
   if (entity === 'task') return ['done', 'cancelled'].includes((data as EntityMap['task']).status);
   if (entity === 'alert') return (data as EntityMap['alert']).resolvedAt !== null;
+  if (entity === 'receipt') return (data as EntityMap['receipt']).status === 'closed' && (data as EntityMap['receipt']).openIssues === 0;
   return false;
 }
 export function applyUpsert(entities: Entities, entity: EntityType, data: EntityMap[EntityType]): Entities {
@@ -27,6 +31,7 @@ export function fromSnapshot(s: Snapshot): Entities {
   const out = empty();
   for (const type of Object.keys(out) as EntityType[]) {
     const rows: Record<string, unknown> = {};
+    if (type === 'place') continue;
     for (const row of s.entities[type]) rows[entityKey(type, row)] = row;
     Object.assign(out, { [type]: rows });
   }
@@ -40,22 +45,28 @@ interface State {
   sites: SiteDto[]; entities: Entities;
   /** null shows the whole network. */
   siteId: string | null; selection: Selection | null; follow: boolean; tab: OpsTab; toasts: Toast[];
+  /** Whether the open site is shown without its roof. */
+  inside: boolean; interior: Interior | null; colour: ColourMode;
   /** Raised to ask the camera to move, even if the target did not change. */
   focus: number;
   apply(message: ServerMessage): void;
   openSite(id: string | null): void;
   select(selection: Selection | null, move?: boolean): void;
+  /** Goes into the building of the open site, or back out to its yard. */
+  setInside(inside: boolean): void;
+  loadInterior(data: InteriorDto): void;
   toast(tone: Toast['tone'], text: string): void;
 }
 let toastId = 0;
 
 export const useStore = create<State>((set, get) => ({
   user: null, demo: false, link: 'connecting', ready: false, speed: 1, paused: false, simulatorOnline: false,
-  sites: [], entities: empty(), siteId: null, selection: null, follow: false, tab: 'docks', toasts: [], focus: 0,
+  sites: [], entities: empty(), siteId: null, selection: null, follow: false, tab: 'docks', toasts: [], focus: 0, inside: false, interior: null, colour: 'product',
 
   apply(m) {
     if (m.t === 'positions') motion.receive(m.positions, m.routes, m.clock);
     else if (m.t === 'status') set({ speed: m.speed, paused: m.paused, simulatorOnline: m.simulatorOnline });
+    else if (m.t === 'upsert' && m.entity === 'place') set((s) => ({ interior: withPlace(s.interior, m.data as PlaceDto) }));
     else if (m.t === 'upsert') set((s) => ({ entities: applyUpsert(s.entities, m.entity, m.data) }));
     else {
       const { data } = m, first = !get().ready;
@@ -64,10 +75,19 @@ export const useStore = create<State>((set, get) => ({
       if (first) get().openSite(data.sites[0]?.id ?? null);
     }
   },
-  openSite: (id) => set((s) => ({ siteId: id, selection: id ? { type: 'site', id } : null, follow: false, focus: s.focus + 1 })),
+  // Changing site from inside one building leads inside the next one.
+  setInside: (inside) => set((s) => (s.siteId && s.inside !== inside ? { inside, selection: { type: 'site', id: s.siteId }, follow: false, tab: inside ? 'receiving' : 'docks', focus: s.focus + 1 } : {})),
+  loadInterior: (d) => set((s) => {
+    // Updates can overtake the answer, so the newer of the two wins.
+    const early = s.interior?.siteId === d.siteId ? s.interior.places : {};
+    const places = Object.fromEntries(d.places.map((p) => [p.id, (early[p.id]?.version ?? -1) > p.version ? early[p.id]! : p]));
+    return { interior: { siteId: d.siteId, places, skus: Object.fromEntries(d.skus.map((k) => [k.id, k])) } };
+  }),
+  openSite: (id) => set((s) => ({ siteId: id, inside: s.inside && id !== null, tab: s.inside && id === null ? 'docks' : s.tab, selection: id ? { type: 'site', id } : null, follow: false, focus: s.focus + 1 })),
   select: (selection, move = true) => set((s) => {
     const siteId = selection ? siteOf(s.entities, selection) ?? s.siteId : s.siteId;
-    return { selection, follow: false, siteId, focus: move && selection ? s.focus + 1 : s.focus };
+    const indoors = selection ? isIndoors(s, selection) : null, inside = indoors ?? s.inside;
+    return { selection, follow: false, siteId, inside, ...(inside !== s.inside && { tab: inside ? 'receiving' as const : 'docks' as const }), focus: move && selection ? s.focus + 1 : s.focus };
   }),
   toast(tone, text) {
     const id = ++toastId;
@@ -76,9 +96,23 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
+const withPlace = (interior: Interior | null, place: PlaceDto): Interior => {
+  const base = interior?.siteId === place.siteId ? interior : { siteId: place.siteId, places: {}, skus: {} };
+  return { ...base, places: { ...base.places, [place.id]: place } };
+};
+const YARD_SIDE = ['truck', 'dock', 'shipment'];
+/** Whether something can only be seen inside (true), only outside (false) or from both. */
+function isIndoors(s: State, { type, id }: Selection): boolean | null {
+  if (YARD_SIDE.includes(type)) return false;
+  if (type === 'aisle' || type === 'receipt') return true;
+  if (type === 'place') return parsePlace(id).kind !== 'yard';
+  if (type === 'forklift') { const kind = s.entities.forklift[id]?.kind; return kind && kind !== 'forklift' ? true : null; }
+  return null;
+}
 export function siteOf(e: Entities, s: Selection): string | null {
   if (s.type === 'site') return s.id;
   if (s.type === 'shipment') { const x = e.shipment[s.id]; return x ? (x.status === 'in_transit' ? x.destSiteId ?? x.originSiteId : x.originSiteId ?? x.destSiteId) : null; }
+  if (s.type === 'place') return parsePlace(s.id).siteId;
   return e[s.type][s.id]?.siteId ?? null;
 }
 export const useRows = <K extends EntityType>(type: K): Record<string, EntityMap[K]> => useStore((s) => s.entities[type]);

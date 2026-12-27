@@ -4,6 +4,16 @@ Interactive 3D warehouse dashboard. Every figure and every moving vehicle comes 
 
 ![A warehouse yard with trucks at the docks](docs/yard.png)
 
+Press `I` to look inside a building. Every rack position on screen is a position in the database.
+
+![Inside a building: racks in dry, cooler and frozen areas](docs/inside.png)
+
+- **Temperature areas:** each building has dry, cooler and frozen aisles. Products are only stored in a matching area
+- **Receiving:** deliveries are unloaded, counted and put away. Shortages, overages, damaged and missing pallets wait for a decision
+- **Loading:** goods are picked to a lane first, and the truck is called when they are ready
+- **Movements:** every pallet and position has a history of what moved, when, why and by whom
+- **Aisle setup:** managers change the area, levels, preferred products or close an aisle. Changes that would strand stock are refused
+
 ## Run the demo
 
 You need Node 24 and pnpm 9. No database or Docker is required. Clone three repositories side by side:
@@ -40,6 +50,7 @@ Then open http://localhost:8080. Read the passwords with `docker compose exec ap
 | `/` | Search |
 | `1` to `5`, `0` | Open a site, or the whole network |
 | `F` | Follow the selected vehicle |
+| `I` | Look inside the building, and back out |
 | `H`, `Esc` | Whole site, clear selection |
 
 Managers can click the **Live** clock to pause, speed up, cause an incident or restore the demo data.

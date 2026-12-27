@@ -52,7 +52,7 @@ function GlobalSearch() {
   return (
     <div ref={box} className="relative hidden min-w-0 flex-1 sm:block sm:max-w-sm">
       <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
-      <input ref={input} value={text} role="combobox" aria-expanded={open && q.length > 1} aria-controls="search-results" aria-activedescendant={data[at] ? `hit-${at}` : undefined} aria-label="Search sites, trucks, forklifts, pallets and shipments" placeholder="Search trucks, pallets, shipments…"
+      <input ref={input} value={text} role="combobox" aria-expanded={open && q.length > 1} aria-controls="search-results" aria-activedescendant={data[at] ? `hit-${at}` : undefined} aria-label="Search sites, trucks, forklifts, pallets, positions, deliveries and shipments" placeholder="Search trucks, pallets, positions…"
         onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(i + 1, data.length - 1)); }
@@ -65,10 +65,10 @@ function GlobalSearch() {
         <Panel id="search-results" role="listbox" className="absolute top-full right-0 left-0 z-40 mt-2 max-h-96 overflow-y-auto p-1.5">
           {data.map((h, i) => (
             <button key={`${h.type}${h.id}`} id={`hit-${i}`} role="option" aria-selected={i === at} type="button" onClick={() => go(h)} onPointerEnter={() => setAt(i)} className={cx('flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left', i === at && 'bg-brand-soft')}>
-              <span className="min-w-0"><span className="block truncate text-sm font-semibold">{h.title}</span><span className="block truncate text-xs text-ink-2">{h.subtitle}</span></span><Badge>{h.type}</Badge>
+              <span className="min-w-0"><span className="block truncate text-sm font-semibold">{h.title}</span><span className="block truncate text-xs text-ink-2">{h.subtitle}</span></span><Badge>{{ place: 'position', receipt: 'delivery' }[h.type as string] ?? h.type}</Badge>
             </button>
           ))}
-          {!data.length && <p className="px-2.5 py-3 text-sm text-ink-2">{error ? error.message : isFetching ? 'Searching…' : `Nothing matches “${q}”. Try a number such as TRK-2101.`}</p>}
+          {!data.length && <p className="px-2.5 py-3 text-sm text-ink-2">{error ? error.message : isFetching ? 'Searching…' : `Nothing matches “${q}”. Try a number such as TRK-2101, or a position such as A05.`}</p>}
         </Panel>
       )}
     </div>
@@ -164,7 +164,7 @@ function Alerts() {
                 <span className="flex items-center gap-2"><Badge tone={severityTone[a.severity]}>{a.siteId}</Badge><span className="truncate text-sm font-semibold">{a.title}</span></span>
                 <span className="mt-0.5 block text-xs text-ink-2">{time(a.openedAt)} · {a.detail}</span>
               </button>
-              {operator && !a.ackedAt && <Button className="h-7 px-2 text-xs" onClick={() => ack.mutate(a.id)}>Seen</Button>}
+              {operator && !a.ackedAt && <Button small onClick={() => ack.mutate(a.id)}>Seen</Button>}
             </div>
           ))}
         </>

@@ -2,7 +2,7 @@ import { MapControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { MathUtils, Spherical, Vector3, type DirectionalLight } from 'three';
-import { dockX, parseDockId, siteLayout, toWorld, YARD } from '@warehoused/contracts';
+import { aisleX, dockX, parseDockId, parsePlace, placePoint, RACK, siteLayout, toWorld } from '@warehoused/contracts';
 import { motion } from '../state/motion';
 import { useStore, type Selection } from '../state/store';
 
@@ -18,9 +18,22 @@ function siteView(id: string): View {
 }
 const network: View = { target: new Vector3(62, 0, 22), distance: 720, polar: 0.62, azimuth: AZIMUTH * 0.6 };
 
+function hallView(id: string): View {
+  const s = siteLayout(id), c = toWorld(s, { x: 5, z: -21 });
+  return { target: new Vector3(c.x, 0, c.z), distance: 100 + s.building.width * 0.32, polar: 0.78, azimuth: AZIMUTH * 0.8 + (s.flipped ? Math.PI : 0) };
+}
+/** Looks along the aisle, so the racks beside it do not hide what is in it. */
+function aisleView(siteId: string, letter: string, z: number, distance: number): View {
+  const s = siteLayout(siteId), c = toWorld(s, { x: aisleX(s, letter), z });
+  return { target: new Vector3(c.x, 0, c.z), distance, polar: 0.62, azimuth: (s.flipped ? Math.PI : 0) - 0.12 };
+}
 function viewOf(selection: Selection | null, siteId: string | null): View | null {
-  if (!selection) return siteId ? siteView(siteId) : network;
-  if (selection.type === 'site') return siteView(selection.id);
+  const inside = useStore.getState().inside, home = inside ? hallView : siteView;
+  if (!selection) return siteId ? home(siteId) : network;
+  if (selection.type === 'site') return home(selection.id);
+  if (selection.type === 'aisle') { const [, n, letter] = selection.id.split('-'); return aisleView(`WH-${n}`, letter!, RACK.frontZ - 7, 74); }
+  if (selection.type === 'place') return placeView(selection.id);
+  if (selection.type === 'receipt') return siteId ? home(siteId) : null;
   if (selection.type === 'truck' || selection.type === 'forklift') {
     const p = motion.latest(selection.id);
     return p && !p.hidden ? { target: new Vector3(p.x, 0, p.z), distance: selection.type === 'truck' ? 78 : 62, polar: 0.95, azimuth: null } : null;
@@ -30,12 +43,17 @@ function viewOf(selection: Selection | null, siteId: string | null): View | null
     return { target: new Vector3(c.x, 0, c.z), distance: 74, polar: 0.95, azimuth: AZIMUTH + (s.flipped ? Math.PI : 0) };
   }
   if (selection.type === 'pallet') {
-    const p = useStore.getState().entities.pallet[selection.id];
-    if (!p?.siteId || p.slot === null) return null;
-    const c = toWorld(siteLayout(p.siteId), YARD.palletSlots[p.slot]!);
-    return { target: new Vector3(c.x, 0, c.z), distance: 46, polar: 0.95, azimuth: null };
+    const s = useStore.getState(), at = s.entities.pallet[selection.id]?.placeId ?? Object.values(s.interior?.places ?? {}).find((p) => p.palletId === selection.id && p.status === 'occupied')?.id;
+    // A pallet in a rack can only be seen with the roof off.
+    return at && (inside || parsePlace(at).kind === 'yard') ? placeView(at) : null;
   }
   return null;
+}
+
+function placeView(id: string): View {
+  const place = parsePlace(id), s = siteLayout(place.siteId), p = placePoint(s, place), c = toWorld(s, p);
+  if (place.kind === 'rack') return aisleView(place.siteId, place.aisle, p.z, 52);
+  return { target: new Vector3(c.x, 0, c.z), distance: 46, polar: 0.85, azimuth: null };
 }
 
 export function CameraRig() {
