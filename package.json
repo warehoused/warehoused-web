@@ -1,0 +1,49 @@
+{
+  "name": "@warehoused/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Warehoused: interactive 3D warehouse dashboard",
+  "type": "module",
+  "repository": "github:warehoused/warehoused-web",
+  "scripts": {
+    "dev": "vite",
+    "demo": "node scripts/demo.mjs",
+    "build": "tsc --noEmit && vite build",
+    "link:local": "node scripts/link-local.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "check": "pnpm lint && pnpm test && pnpm build"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@tanstack/react-query": "^5.108.9",
+    "@warehoused/contracts": "https://github.com/warehoused/warehoused-contracts/releases/download/v0.1.0/contracts.tgz",
+    "@warehoused/ui": "https://github.com/warehoused/warehoused-ui/releases/download/v0.1.0/ui.tgz",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.188.0",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "eslint": "^10.17.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@9.7.1"
+}

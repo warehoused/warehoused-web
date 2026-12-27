@@ -1,0 +1,56 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: warehoused-web }
+      - uses: actions/checkout@v7
+        with: { repository: warehoused/warehoused-api, path: warehoused-api }
+      - uses: actions/checkout@v7
+        with: { repository: warehoused/warehoused-simulator, path: warehoused-simulator }
+      - uses: pnpm/action-setup@v6
+        with: { package_json_file: warehoused-web/package.json }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: for d in warehoused-*; do (cd $d && pnpm install --frozen-lockfile); done
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: warehoused-web
+      - run: pnpm e2e
+        working-directory: warehoused-web
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: test-results, path: warehoused-web/test-results }
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: warehoused-web }
+      - uses: actions/checkout@v7
+        with: { repository: warehoused/warehoused-api, path: warehoused-api }
+      - uses: actions/checkout@v7
+        with: { repository: warehoused/warehoused-simulator, path: warehoused-simulator }
+      - name: The whole stack starts and the yard moves
+        working-directory: warehoused-web
+        run: |
+          node scripts/compose-env.mjs
+          docker compose up -d --build --wait --wait-timeout 180
+          curl -fsS http://localhost:8080/ | grep -q Warehoused
+          for i in $(seq 60); do docker compose logs simulator | grep -q 'Running 25 trucks' && exit 0; sleep 2; done
+          docker compose logs; exit 1

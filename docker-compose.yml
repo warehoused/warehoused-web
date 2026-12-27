@@ -1,0 +1,31 @@
+# Needs warehoused-api and warehoused-simulator cloned next to this repository.
+# Run "node scripts/compose-env.mjs" once to create .env with random secrets.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: warehoused
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run node scripts/compose-env.mjs first}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck: { test: ['CMD', 'pg_isready', '-U', 'postgres', '-d', 'warehoused'], interval: 2s, retries: 30 }
+  api:
+    build: ../warehoused-api
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/warehoused
+      JWT_SECRET: ${JWT_SECRET:?Run node scripts/compose-env.mjs first}
+      WEB_ORIGINS: http://localhost:8080
+      TRUST_PROXY: '1'
+      DEMO_MODE: 'true'
+    volumes: [data:/data]
+    depends_on: { postgres: { condition: service_healthy } }
+  simulator:
+    build: ../warehoused-simulator
+    environment: { API_URL: 'http://api:4000', CREDENTIALS_FILE: /data/demo-credentials.json }
+    volumes: ['data:/data:ro']
+    depends_on: { api: { condition: service_healthy } }
+    restart: unless-stopped
+  web:
+    build: .
+    ports: ['127.0.0.1:8080:8080']
+    depends_on: { api: { condition: service_healthy } }
+volumes: { postgres: {}, data: {} }

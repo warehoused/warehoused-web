@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/figtree';
+@import '@warehoused/ui/theme.css';
+@source '../node_modules/@warehoused/ui/dist';
+
+html, body, #root { height: 100%; }
+body { margin: 0; overflow: hidden; background: #e8eefb; color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+button { cursor: pointer; }
+* { scrollbar-width: thin; scrollbar-color: #c3cee6 transparent; }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
