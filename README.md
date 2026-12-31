@@ -30,7 +30,7 @@ Run `pnpm install` in each one, then in `warehoused-web`:
 pnpm demo
 ```
 
-It prints the address and the generated passwords for four accounts: admin, manager, operator (two sites only) and viewer. `pnpm demo --fresh` starts over with new data and passwords. `API_PORT` and `WEB_PORT` change the ports.
+The sign-in page lists four accounts with generated passwords: viewer, operator (two sites only), manager and admin. `pnpm demo --fresh` starts over with new data and passwords. `API_PORT` and `WEB_PORT` change the ports.
 
 ### With Docker
 
@@ -39,7 +39,7 @@ node scripts/compose-env.mjs
 docker compose up --build
 ```
 
-Then open http://localhost:8080. Read the passwords with `docker compose exec api cat /data/demo-credentials.json`.
+Then open http://localhost:8080.
 
 ### Host it
 
@@ -50,9 +50,9 @@ In Dokploy:
 1. Create a Compose service from this repository with the compose path `./docker-compose.hosted.yml`
 2. Set `DEMO_HOST`, `POSTGRES_PASSWORD` and `JWT_SECRET` in its environment. Use long random values for the last two, letters and digits only
 3. Add your domain to the `web` service, port 8080, with HTTPS
-4. Deploy, then read the accounts in the `api` container: `cat /data/demo-credentials.json`
+4. Deploy
 
-Everyone shares one yard. Give visitors the viewer account unless they should be able to change it. Run one `api` container only.
+The sign-in page shows all four accounts to every visitor, and they share one yard. Visitors cannot lock accounts or change device keys, and their changes are undone at the next reset. To hide the accounts, set `DEMO_PUBLIC_ACCOUNTS=false` and read them in the `api` container: `cat /data/demo-credentials.json`. Run one `api` container only.
 
 ## Controls
 

@@ -38,7 +38,7 @@ process.on('SIGTERM', () => stop());
 
 const url = `http://127.0.0.1:${API_PORT}`;
 const tsx = join('tsx', 'dist', 'cli.mjs');
-start('api', api, tsx, ['src/main.ts'], { PORT: API_PORT, DATA_DIR: data, DEMO_MODE: 'true', WEB_ORIGINS: `http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}` });
+start('api', api, tsx, ['src/main.ts'], { PORT: API_PORT, DATA_DIR: data, DEMO_MODE: 'true', DEMO_PUBLIC_ACCOUNTS: 'true', WEB_ORIGINS: `http://localhost:${WEB_PORT},http://127.0.0.1:${WEB_PORT}` });
 for (let i = 0; ; i++) {
   if (await fetch(`${url}/health/ready`).then((r) => r.ok, () => false)) break;
   if (i > 240 || stopping) { console.error('The API did not start'); stop(1); break; }

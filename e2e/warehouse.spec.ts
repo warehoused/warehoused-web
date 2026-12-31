@@ -88,6 +88,14 @@ test('an incident raises an alert and can be marked as seen', async ({ page }) =
   await expect(page.getByText('Marked as seen')).toBeVisible();
 });
 
+test('a visitor can enter with an account from the sign-in page', async ({ page }) => {
+  await page.goto('/');
+  const accounts = page.getByRole('region', { name: 'Try it with a demo account' }), { users } = JSON.parse(readFileSync('.demo/e2e/demo-credentials.json', 'utf8')) as { users: { email: string; password: string }[] };
+  for (const u of users) { await expect(accounts.getByText(u.email, { exact: true })).toBeVisible(); await expect(accounts.getByText(u.password, { exact: true })).toBeVisible(); }
+  await accounts.getByRole('button', { name: 'Enter as viewer' }).click();
+  await expect(page.getByRole('status')).toContainText('Live', { timeout: 60_000 });
+});
+
 test('signing out ends the session', async ({ page }) => {
   await signIn(page, 'operator');
   await expect(page.getByRole('button', { name: 'Switch site' })).toContainText('WH-01');

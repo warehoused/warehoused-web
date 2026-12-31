@@ -2,7 +2,7 @@
 # Point the proxy at the "web" service, port 8080. Nothing is published on the host.
 #
 # Required: DEMO_HOST (such as demo.example.com), POSTGRES_PASSWORD, JWT_SECRET (32+ characters).
-# Optional: DEMO_RESET_HOURS, default 24.
+# Optional: DEMO_RESET_HOURS, default 24. DEMO_PUBLIC_ACCOUNTS=false hides the accounts on the sign-in page.
 x-service: &service
   restart: unless-stopped
   security_opt: ['no-new-privileges:true']
@@ -28,6 +28,7 @@ services:
       WEB_ORIGINS: https://${DEMO_HOST:?Set DEMO_HOST}
       TRUST_PROXY: '1'
       DEMO_MODE: 'true'
+      DEMO_PUBLIC_ACCOUNTS: ${DEMO_PUBLIC_ACCOUNTS:-true}
       DEMO_RESET_HOURS: ${DEMO_RESET_HOURS:-24}
     volumes: ['data:/data']
     depends_on: { postgres: { condition: service_healthy } }

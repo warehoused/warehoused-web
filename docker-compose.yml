@@ -16,6 +16,7 @@ services:
       WEB_ORIGINS: http://localhost:8080
       TRUST_PROXY: '1'
       DEMO_MODE: 'true'
+      DEMO_PUBLIC_ACCOUNTS: 'true'
     volumes: [data:/data]
     depends_on: { postgres: { condition: service_healthy } }
   simulator:

@@ -5,7 +5,7 @@ import { cx, LogoMark } from '@warehoused/ui';
 import { api, post } from './api/client';
 import { Audit } from './panels/Audit';
 import { Detail } from './panels/Detail';
-import { Login } from './panels/Login';
+import { Login, type DemoAccount } from './panels/Login';
 import { Ops } from './panels/Ops';
 import { CameraTools, Kpis } from './panels/Overview';
 import { InsideTools } from './panels/Inside';
@@ -61,11 +61,12 @@ function Dashboard({ onSignedOut }: { onSignedOut: () => void }) {
 }
 
 export function App() {
-  const user = useStore((s) => s.user), demo = useStore((s) => s.demo), [checked, setChecked] = useState(false), client = useQueryClient();
+  const user = useStore((s) => s.user), [checked, setChecked] = useState(false), [open, setOpen] = useState<{ accounts: DemoAccount[]; resetHours: number }>({ accounts: [], resetHours: 0 }), client = useQueryClient();
   useEffect(() => {
     void Promise.all([
-      api<{ demo: boolean; contractVersion: string }>('meta').then((m) => {
+      api<{ demo: boolean; contractVersion: string; accounts?: DemoAccount[]; resetHours?: number }>('meta').then((m) => {
         useStore.setState({ demo: m.demo });
+        setOpen({ accounts: m.accounts ?? [], resetHours: m.resetHours ?? 0 });
         if (m.contractVersion !== CONTRACT_VERSION) console.warn(`API contract ${m.contractVersion} does not match this app (${CONTRACT_VERSION})`);
       }).catch(() => undefined),
       api<UserDto>('auth/me').then((u) => useStore.setState({ user: u })).catch(() => undefined),
@@ -73,5 +74,5 @@ export function App() {
   }, []);
   const signedOut = useCallback(() => { client.clear(); useStore.setState({ user: null, ready: false, link: 'connecting', selection: null, siteId: null, inside: false, interior: null, tab: 'docks' }); }, [client]);
   if (!checked) return null;
-  return user ? <Dashboard onSignedOut={signedOut} /> : <Login demo={demo} onSignedIn={(u) => useStore.setState({ user: u })} />;
+  return user ? <Dashboard onSignedOut={signedOut} /> : <Login {...open} onSignedIn={(u) => useStore.setState({ user: u })} />;
 }
