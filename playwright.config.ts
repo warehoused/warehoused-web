@@ -8,6 +8,8 @@ export default defineConfig({
   reporter: 'list',
   expect: { timeout: process.env.CI ? 45_000 : 15_000 },
   workers: 1,
+  // Lets CI split the tests over several machines. On one machine they still run one at a time.
+  fullyParallel: true,
   use: {
     baseURL: `http://localhost:${WEB_PORT}`, viewport: process.env.CI ? { width: 1280, height: 720 } : { width: 1600, height: 920 },
     screenshot: 'only-on-failure', trace: 'retain-on-failure',

@@ -16,6 +16,9 @@ jobs:
       - run: pnpm check
   e2e:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3] }
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -31,11 +34,11 @@ jobs:
       - run: for d in warehoused-*; do (cd $d && pnpm install --frozen-lockfile); done
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: warehoused-web
-      - run: pnpm e2e
+      - run: pnpm e2e --shard=${{ matrix.part }}/3
         working-directory: warehoused-web
       - uses: actions/upload-artifact@v7
         if: failure()
-        with: { name: test-results, path: warehoused-web/test-results }
+        with: { name: 'test-results-${{ matrix.part }}', path: warehoused-web/test-results }
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 15
