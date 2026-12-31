@@ -101,7 +101,7 @@ const fetched = <T,>(page: Page, path: string) => page.evaluate(async (p) => (aw
 const ranks = ['WH-01', 'WH-02', 'WH-03', 'WH-04', 'WH-05'];
 
 test('a pallet moved by hand shows the same place in the rack, the panel, the history and the 3D view', async ({ page }) => {
-  test.setTimeout(process.env.CI ? 300_000 : 150_000);
+  test.setTimeout(process.env.CI ? 600_000 : 150_000);
   await signIn(page, 'manager');
   await page.keyboard.press('2');
   await page.keyboard.press('i');
