@@ -1,4 +1,4 @@
-import { parsePlace, placeName, type AlertDto, type DockDto, type EquipmentKind, type ForkliftDto, type MovementDto, type PalletDto, type ReceiptDto, type ReceiptLineDto, type TaskDto, type ShipmentDto, type TruckDto } from '@warehoused/contracts';
+import { parsePlace, placeName, type AlertDto, type CountDto, type DockDto, type EquipmentKind, type ForkliftDto, type MovementDto, type PalletDto, type ReceiptDto, type ReceiptLineDto, type TaskDto, type ShipmentDto, type TruckDto } from '@warehoused/contracts';
 import type { Tone } from '@warehoused/ui';
 
 export const time = (iso: string | number | null | undefined) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -18,12 +18,14 @@ export const truckStatus: Record<TruckDto['status'], Look> = {
 };
 export const dockStatus: Record<DockDto['status'], Look> = { available: ['Free', 'neutral'], reserved: ['Reserved', 'info'], occupied: ['In use', 'good'], blocked: ['Blocked', 'bad'] };
 export const forkliftStatus: Record<ForkliftDto['status'], Look> = { idle: ['Free', 'neutral'], working: ['Working', 'good'], charging: ['Charging', 'warn'], recalled: ['Recalled', 'neutral'], fault: ['Broken down', 'bad'] };
-export const palletStatus: Record<PalletDto['status'], Look> = { received: ['Just arrived', 'info'], ready: ['Ready to load', 'good'], quarantine: ['In quarantine', 'bad'], missing: ['Missing', 'bad'], returned: ['Returned', 'neutral'], stored: ['Stored', 'neutral'], staged: ['In the yard', 'info'], reserved: ['Reserved', 'warn'], moving: ['Moving', 'info'], in_transit: ['On a truck', 'info'], shipped: ['Shipped', 'neutral'] };
+export const palletStatus: Record<PalletDto['status'], Look> = { received: ['Just arrived', 'info'], ready: ['Ready to load', 'good'], quarantine: ['In quarantine', 'bad'], missing: ['Missing', 'bad'], returned: ['Returned', 'neutral'], stored: ['Stored', 'neutral'], staged: ['In the yard', 'info'], reserved: ['Reserved', 'warn'], moving: ['Moving', 'info'], in_transit: ['On a truck', 'info'], shipped: ['Shipped', 'neutral'], picking: ['Open for case picking', 'info'], blocked: ['Blocked', 'bad'], used: ['Used up', 'neutral'], written_off: ['Written off', 'neutral'] };
+export const countStatus: Record<CountDto['status'], Look> = { counting: ['Being counted', 'info'], recount: ['Second count', 'warn'], review: ['Needs a decision', 'bad'], done: ['Done', 'good'] };
+export const countOutcome: Record<NonNullable<CountDto['outcome']>, Look> = { match: ['Correct', 'good'], adjusted: ['Corrected', 'info'], approved: ['Approved', 'info'], rejected: ['Counted again', 'neutral'], cancelled: ['Cancelled', 'neutral'] };
 export const shipmentStatus: Record<ShipmentDto['status'], Look> = { confirmed: ['Confirmed', 'neutral'], picked: ['Picked', 'info'], loaded: ['Loaded', 'info'], in_transit: ['In transit', 'info'], delivered: ['Delivered', 'good'] };
 export const receiptStatus: Record<ReceiptDto['status'], Look> = { expected: ['Expected', 'neutral'], unloading: ['Unloading', 'info'], checking: ['Checking', 'info'], putaway: ['Putting away', 'info'], closed: ['Complete', 'good'] };
 export const lineState: Record<ReceiptLineDto['state'], string> = { expected: 'On the truck', unloaded: 'Waiting for a check', checked: 'Checked', stored: 'Stored', quarantined: 'In quarantine', missing: 'Not on the truck', returned: 'Returned' };
-export const equipmentName: Record<EquipmentKind, string> = { forklift: 'Forklift', reach: 'Aisle truck', checker: 'Checker' };
-export const movementName: Record<MovementDto['kind'], string> = { receive: 'Received', putaway: 'Put away', pick: 'Picked', ship: 'Shipped', move: 'Moved', quarantine: 'Quarantined', release: 'Released', return: 'Returned', adjust: 'Corrected' };
+export const equipmentName: Record<EquipmentKind, string> = { forklift: 'Forklift', reach: 'Aisle truck', checker: 'Checker', picker: 'Order picker' };
+export const movementName: Record<MovementDto['kind'], string> = { receive: 'Received', putaway: 'Put away', pick: 'Picked', ship: 'Shipped', move: 'Moved', quarantine: 'Quarantined', release: 'Released', return: 'Returned', adjust: 'Corrected', case: 'Cases picked', replenish: 'Refilled', block: 'Blocked', write_off: 'Written off', count: 'Counted' };
 /** Movements name a place, a truck or a company. */
 export function whereName(id: string) { try { return placeName(id); } catch { return id; } }
 export const bay = (dockId: string | null) => (dockId ? `Bay ${dockId.split('-D')[1]}` : '');
@@ -34,6 +36,9 @@ export function taskText(t: TaskDto): string {
   if (t.kind === 'check') return `Checking ${from}`;
   if (t.kind === 'pick') return `Picking from ${from}`;
   if (t.kind === 'putaway') return to ? `Putting away in ${to}` : `Putting away from ${from}`;
+  if (t.kind === 'count') return `Counting ${from}`;
+  if (t.kind === 'case') return `Picking cases for ${t.shipmentId}`;
+  if (t.kind === 'replenish') return `Refilling ${to ?? 'a pick face'}`;
   if (t.kind === 'quarantine') return 'Taking to quarantine';
   return t.from.type === 'place' && parsePlace(t.from.placeId).kind === 'yard' ? 'Bringing in from the yard' : 'Taking out to the yard';
 }

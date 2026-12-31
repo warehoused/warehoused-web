@@ -20,14 +20,15 @@ function phaseOf(t: TaskDto): 'waiting' | 'carried' | 'dropped' {
 }
 export function useMoves(siteId: string | null): { taken: Set<string>; dropped: Dropped[] } {
   const tasks = useRows('task');
-  const mine = useMemo(() => Object.values(tasks).filter((t) => t.siteId === siteId && t.status === 'assigned' && t.kind !== 'check'), [tasks, siteId]);
+  const mine = useMemo(() => Object.values(tasks).filter((t) => t.siteId === siteId && t.status === 'assigned' && t.kind !== 'check' && t.kind !== 'count'), [tasks, siteId]);
   const key = useSyncExternalStore(motion.subscribe, () => mine.map((t) => `${t.id}:${phaseOf(t)}`).join());
   return useMemo(() => {
     const taken = new Set<string>(), dropped: Dropped[] = [];
     for (const id of seenAt.keys()) if (!tasks[id]) { seenAt.delete(id); lifted.delete(id); }
     for (const t of mine) {
       const phase = phaseOf(t);
-      if (phase !== 'waiting' && t.from.type === 'place') taken.add(t.from.placeId);
+      // Cases leave the open pallet behind.
+      if (phase !== 'waiting' && t.kind !== 'case' && t.from.type === 'place') taken.add(t.from.placeId);
       if (phase === 'dropped' && t.to?.type === 'place') dropped.push({ placeId: t.to.placeId, palletId: t.palletId, look: t.look });
     }
     return { taken, dropped };

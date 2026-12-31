@@ -7,7 +7,7 @@ import { api, post } from '../api/client';
 import { Thumb } from '../scene/Thumbs';
 import { severityTone, time } from '../state/format';
 import { useCan, useClock, useCommand } from '../state/hooks';
-import { useRows, useStore, type SelectionType } from '../state/store';
+import { useRows, useStore, type OpsTab, type SelectionType } from '../state/store';
 
 /** Closes a popover on Escape or a click elsewhere. */
 function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, close: () => void) {
@@ -52,7 +52,7 @@ function GlobalSearch() {
   return (
     <div ref={box} className="relative hidden min-w-0 flex-1 sm:block sm:max-w-sm">
       <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" />
-      <input ref={input} value={text} role="combobox" aria-expanded={open && q.length > 1} aria-controls="search-results" aria-activedescendant={data[at] ? `hit-${at}` : undefined} aria-label="Search sites, trucks, forklifts, pallets, positions, deliveries and shipments" placeholder="Search trucks, pallets, positions…"
+      <input ref={input} value={text} role="combobox" aria-expanded={open && q.length > 1} aria-controls="search-results" aria-activedescendant={data[at] ? `hit-${at}` : undefined} aria-label="Search sites, trucks, forklifts, pallets, positions, deliveries, counts and shipments" placeholder="Search trucks, pallets, positions…"
         onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(i + 1, data.length - 1)); }
@@ -115,12 +115,21 @@ function SiteSwitcher() {
   );
 }
 
-const incidents: { kind: 'dock_blocked' | 'forklift_fault' | 'truck_delay'; label: string }[] = [{ kind: 'dock_blocked', label: 'Block a bay' }, { kind: 'forklift_fault', label: 'Break down a forklift' }, { kind: 'truck_delay', label: 'Delay a truck' }];
+const incidents: { kind: string; label: string; inside?: true }[] = [{ kind: 'dock_blocked', label: 'Block a bay' }, { kind: 'forklift_fault', label: 'Break down a forklift' }, { kind: 'truck_delay', label: 'Delay a truck' },
+  { kind: 'pallet_damaged', label: 'Damage a pallet', inside: true }, { kind: 'lot_expired', label: 'Expire a lot', inside: true }, { kind: 'bin_miscounted', label: 'Miscount a position', inside: true }];
+/** Opens a building on one of its lists. */
+function goInside(siteId: string, tab: OpsTab) {
+  useStore.setState({ siteId });
+  useStore.getState().setInside(true);
+  useStore.setState({ tab });
+}
 function LiveControl() {
   const { link, speed, paused, simulatorOnline, siteId, sites, demo } = useStore();
   const manager = useCan('manager') && demo, clock = useClock(), select = useStore((s) => s.select), openSite = useStore((s) => s.openSite);
   const setSpeed = useCommand((b: { speed?: number; paused?: boolean }) => post('demo/speed', b), (_, b) => (b.paused === true ? 'Demo paused' : b.paused === false ? 'Demo running' : `Running at ${b.speed}×`));
-  const incident = useCommand((kind: string) => post<{ type: 'dock' | 'forklift' | 'truck'; id: string }>('demo/incident', { kind, siteId: siteId ?? sites[0]?.id }), (r) => { select({ type: r.type, id: r.id }); return `Incident started on ${r.id}`; });
+  const incident = useCommand((kind: string) => post<{ type: 'dock' | 'forklift' | 'truck' | 'pallet' | 'count'; id: string }>('demo/incident', { kind, siteId: siteId ?? sites[0]?.id }), (r, kind) => {
+    if (incidents.find((i) => i.kind === kind)?.inside) goInside(siteId ?? sites[0]!.id, 'control');
+    select({ type: r.type, id: r.id }); return `Incident started on ${r.id}`; });
   const reset = useCommand(() => post('demo/reset'), () => { openSite(siteId); return 'Demo data restored'; });
   const [confirm, setConfirm] = useState(false);
   const state = link !== 'live' ? { text: link === 'lost' ? 'Reconnecting' : 'Connecting', dot: 'bg-bad-mark', box: 'bg-bad-soft text-bad' } : !simulatorOnline ? { text: 'No device data', dot: 'bg-warn-mark', box: 'bg-warn-soft text-warn' } : paused ? { text: 'Paused', dot: 'bg-warn-mark', box: 'bg-warn-soft text-warn' } : { text: 'Live', dot: 'bg-good-mark', box: 'bg-good-soft text-good' };
@@ -137,7 +146,7 @@ function LiveControl() {
               {[1, 4, 10].map((s) => <Button key={s} className="flex-1" aria-pressed={speed === s} variant={speed === s ? 'primary' : 'secondary'} onClick={() => setSpeed.mutate({ speed: s })}>{s}×</Button>)}
             </div>
           </div>
-          <div><p className="mb-1.5 text-sm font-bold">Cause a problem at {siteId ?? sites[0]?.id}</p><div className="grid gap-1.5">{incidents.map((i) => <Button key={i.kind} disabled={incident.isPending} onClick={() => incident.mutate(i.kind)}>{i.label}</Button>)}</div></div>
+          <div><p className="mb-1.5 text-sm font-bold">Cause a problem at {siteId ?? sites[0]?.id}</p><div className="grid grid-cols-2 gap-1.5">{incidents.map((i) => <Button key={i.kind} disabled={incident.isPending} onClick={() => incident.mutate(i.kind)}>{i.label}</Button>)}</div></div>
           {confirm ? <div className="flex gap-1.5"><Button variant="danger" className="flex-1" disabled={reset.isPending} onClick={() => { reset.mutate(undefined); setConfirm(false); }}>Discard and restore</Button><Button onClick={() => setConfirm(false)}>Keep</Button></div>
             : <Button className="w-full" onClick={() => setConfirm(true)}>Restore original data</Button>}
         </div>
@@ -160,7 +169,7 @@ function Alerts() {
           {!alerts.length && <p className="px-2 pb-2 text-sm text-ink-2">Nothing needs attention right now.</p>}
           {alerts.map((a) => (
             <div key={a.id} className={cx('flex items-start gap-2 rounded-lg p-2 hover:bg-sunken', a.ackedAt && 'opacity-65')}>
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { if (a.entity.type === 'site') openSite(a.entity.id); else select({ type: a.entity.type as SelectionType, id: a.entity.id }); close(); }}>
+              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { if (a.kind === 'stock_expired' || a.kind === 'face_low') goInside(a.siteId, 'control'); else if (a.entity.type === 'site') openSite(a.entity.id); else select({ type: a.entity.type as SelectionType, id: a.entity.id }); close(); }}>
                 <span className="flex items-center gap-2"><Badge tone={severityTone[a.severity]}>{a.siteId}</Badge><span className="truncate text-sm font-semibold">{a.title}</span></span>
                 <span className="mt-0.5 block text-xs text-ink-2">{time(a.openedAt)} · {a.detail}</span>
               </button>

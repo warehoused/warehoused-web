@@ -1,7 +1,7 @@
 import { Html } from '@react-three/drei';
 import type { ThreeEvent } from '@react-three/fiber';
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
-import { Color, InstancedMesh, Matrix4 } from 'three';
+import { BoxGeometry, Color, InstancedMesh, Matrix4, MeshBasicMaterial } from 'three';
 import { AREA_INFO, aisleX, dockX, INSIDE, parsePlace, placeName, placePoint, RACK, rackGrid, siteLayout, type AisleDto, type SiteLayout } from '@warehoused/contracts';
 import { cached, paint, rackPalletGeometry, rackRunGeometry, type PalletLook } from '@warehoused/ui/models';
 import { aisleFill, AREA_COLOUR, colourOf } from '../state/colours';
@@ -99,9 +99,34 @@ function Stock({ site, aisles }: { site: SiteLayout; aisles: AisleDto[] }) {
   return <>{LOOKS.map((look) => <Pallets key={look} look={look} items={byLook.get(look)!} />)}</>;
 }
 
+const tag = new BoxGeometry(0.1, 0.3, 1.9), tagPaint = new MeshBasicMaterial({ color: '#f2790f' });
+/** An orange strip in front of every position that loose cases are picked from. */
+function Faces({ site }: { site: SiteLayout }) {
+  const places = useStore((s) => (s.interior?.siteId === site.id ? s.interior.places : null)), ref = useRef<InstancedMesh>(null);
+  const key = places ? Object.values(places).filter((p) => p.face).map((p) => p.id).sort().join() : '', ids = useMemo(() => (key ? key.split(',') : []), [key]);
+  useLayoutEffect(() => {
+    const mesh = ref.current, m = new Matrix4();
+    if (!mesh) return;
+    ids.forEach((id, i) => { const at = parsePlace(id), p = placePoint(site, at), x = at.kind === 'rack' ? aisleX(site, at.aisle) : p.x; mesh.setMatrixAt(i, m.makeTranslation(p.x + Math.sign(x - p.x) * 1.12, p.y + 0.12, p.z)); });
+    mesh.count = ids.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [ids, site]);
+  return ids.length ? <instancedMesh key={ids.length} ref={ref} args={[tag, tagPaint, ids.length]} /> : null;
+}
+/** Positions being counted, and those whose count needs a decision. */
+function Counts({ site }: { site: SiteLayout }) {
+  const counts = useRows('count');
+  return <>{Object.values(counts).filter((c) => c.siteId === site.id).map((c) => {
+    const p = placePoint(site, parsePlace(c.placeId));
+    return <group key={c.id} position={[p.x, p.y, p.z]}><Brackets size={[2.05, 2, 2.05]} color={c.status === 'review' ? '#e0404d' : '#f2790f'} /></group>;
+  })}</>;
+}
+
 function Selected({ site }: { site: SiteLayout }) {
   const id = useStore((s) => {
     if (s.selection?.type === 'place') return s.selection.id;
+    if (s.selection?.type === 'count') return s.entities.count[s.selection.id]?.placeId ?? null;
     if (s.selection?.type !== 'pallet') return null;
     const palletId = s.selection.id;
     return s.entities.pallet[palletId]?.placeId ?? Object.values(s.interior?.places ?? {}).find((p) => p.palletId === palletId && p.status === 'occupied')?.id ?? null;
@@ -120,7 +145,7 @@ export function Interior() {
   const site = siteLayout(siteId);
   return (
     <group position={[site.center.x, 0, site.center.z]} rotation-y={site.flipped ? Math.PI : 0} key={siteId}>
-      <Structure site={site} aisles={aisles} /><Stock site={site} aisles={aisles} /><Selected site={site} />
+      <Structure site={site} aisles={aisles} /><Stock site={site} aisles={aisles} /><Faces site={site} /><Counts site={site} /><Selected site={site} />
     </group>
   );
 }

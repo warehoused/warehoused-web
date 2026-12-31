@@ -1,7 +1,9 @@
+import { useQuery } from '@tanstack/react-query';
+import { placeName, type CountDto, type PalletDto } from '@warehoused/contracts';
 import { Badge, Button, ListRow, Panel, Progress, Tabs } from '@warehoused/ui';
-import { bay, dockStatus, equipmentName, forkliftStatus, minutesLeft, receiptStatus, taskText, truckStatus } from '../state/format';
+import { bay, countOutcome, countStatus, dockStatus, equipmentName, forkliftStatus, minutesLeft, receiptStatus, taskText, truckStatus } from '../state/format';
 import { useCan, useClock, useCommand, useTelemetry } from '../state/hooks';
-import { post } from '../api/client';
+import { api, post } from '../api/client';
 import { useRows, useStore, type OpsTab } from '../state/store';
 import type { ForkliftDto, ReceiptDto, TaskDto, TruckDto, VisitDto } from '@warehoused/contracts';
 
@@ -38,11 +40,36 @@ function TaskRow({ t }: { t: TaskDto }) {
   );
 }
 
+function CountRow({ c }: { c: CountDto }) {
+  const select = useStore((s) => s.select), selected = useStore((s) => s.selection?.id === c.id), look = c.outcome ? countOutcome[c.outcome] : countStatus[c.status];
+  return <ListRow title={c.id} subtitle={placeName(c.placeId)} body={c.sku} selected={selected} onClick={() => select({ type: 'count', id: c.id })} badge={<Badge tone={look[1]}>{look[0]}</Badge>}
+    trailing={c.counted !== null && c.expected !== null ? `${c.counted}/${c.expected}` : null} />;
+}
+/** Decisions first, then what is being counted, then the latest results. */
+function StockControl({ counts, held }: { counts: CountDto[]; held: PalletDto[] }) {
+  const { siteId, select, selection } = useStore();
+  const { data = [] } = useQuery({ queryKey: ['counts', siteId], queryFn: () => api<CountDto[]>(`counts?siteId=${siteId}`), enabled: !!siteId, refetchInterval: 5000 });
+  const recent = data.filter((c) => c.status === 'done').slice(0, 15), heading = 'px-2 pt-1.5 text-[11px] font-semibold text-ink-2';
+  return (
+    <>
+      {counts.filter((c) => c.status === 'review').map((c) => <CountRow key={c.id} c={c} />)}
+      {held.map((p) => <ListRow key={p.id} title={p.id} subtitle={p.hold?.reason === 'expired' ? 'Expired' : 'Damaged'} body={p.sku} selected={selection?.id === p.id} onClick={() => select({ type: 'pallet', id: p.id })}
+        badge={p.status === 'quarantine' ? <Badge tone="bad">To decide</Badge> : <Badge tone="warn">Being removed</Badge>} trailing={null} />)}
+      {counts.filter((c) => c.status !== 'review').map((c) => <CountRow key={c.id} c={c} />)}
+      {recent.length > 0 && <h3 className={heading}>Latest results</h3>}
+      {recent.map((c) => <CountRow key={c.id} c={c} />)}
+      {!counts.length && !held.length && !recent.length && <p className="p-3 text-sm text-ink-2">No counts yet, and nothing in quarantine.</p>}
+    </>
+  );
+}
+
 export function Ops() {
   const { siteId, tab, select, selection, inside } = useStore();
   const here = <T extends { siteId: string | null }>(rows: Record<string, T>) => Object.values(rows).filter((r) => r.siteId && (!siteId || r.siteId === siteId));
   const docks = here(useRows('dock')).sort((a, b) => a.id.localeCompare(b.id)), all = here(useRows('forklift')).sort((a, b) => a.id.localeCompare(b.id)), forklifts = all.filter((f) => f.kind === 'forklift');
   const receipts = here(useRows('receipt')).sort((a, b) => RECEIPT_ORDER.indexOf(a.status) - RECEIPT_ORDER.indexOf(b.status) || a.id.localeCompare(b.id));
+  const counts = here(useRows('count')).sort((a, b) => a.openedAt.localeCompare(b.openedAt)), held = here(useRows('pallet')).filter((p) => p.status === 'blocked' || p.status === 'quarantine').sort((a, b) => b.status.localeCompare(a.status) || a.id.localeCompare(b.id));
+  const decisions = counts.filter((c) => c.status === 'review').length + held.filter((p) => p.status === 'quarantine').length;
   const visits = Object.values(useRows('visit')), tasks = useRows('task'), work = here(tasks).filter((t) => t.status === 'pending' || t.status === 'assigned').sort((a, b) => b.priority - a.priority || Number(b.status === 'assigned') - Number(a.status === 'assigned')), order = ['loading', 'unloading', 'docking', 'queued', 'departing', 'en_route', 'in_transit', 'off_site'];
   const trucks = here(useRows('truck')).filter((t) => t.status !== 'off_site').sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.id.localeCompare(b.id));
   return (
@@ -50,7 +77,8 @@ export function Ops() {
       <Tabs label="Operations" value={tab} onChange={(t) => useStore.setState({ tab: t })} tabs={(inside ? [
         { id: 'receiving', label: 'Receiving', count: String(receipts.length) },
         { id: 'tasks', label: 'Tasks', count: String(work.length) },
-        { id: 'equipment', label: 'Equipment', count: `${all.filter((f) => f.status === 'working').length}/${all.length}` },
+        { id: 'control', label: 'Stock control', count: String(decisions) },
+        { id: 'equipment', label: 'Equipment', count: String(all.filter((f) => f.status === 'working').length) },
       ] : [
         { id: 'docks', label: 'Docks', count: `${docks.filter((d) => d.status === 'occupied').length}/${docks.length}` },
         { id: 'forklifts', label: 'Forklifts', count: `${forklifts.filter((f) => f.status === 'working').length}/${forklifts.length}` },
@@ -66,6 +94,7 @@ export function Ops() {
         {tab === 'equipment' && all.map((f) => <ForkliftRow key={f.id} f={f} task={f.taskId ? tasks[f.taskId] : undefined} />)}
         {tab === 'receiving' && receipts.map((r) => <ReceiptRow key={r.id} r={r} />)}
         {tab === 'receiving' && !receipts.length && <p className="p-3 text-sm text-ink-2">No deliveries are expected right now.</p>}
+        {tab === 'control' && <StockControl counts={counts} held={held} />}
         {tab === 'tasks' && <ul>{work.map((t) => <TaskRow key={t.id} t={t} />)}</ul>}
         {tab === 'tasks' && !work.length && <p className="p-3 text-sm text-ink-2">All work is done.</p>}
         {tab === 'trucks' && trucks.map((t) => <TruckRow key={t.id} t={t} visit={visits.find((v) => v.truckId === t.id)} />)}

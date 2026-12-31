@@ -2,21 +2,22 @@ import { create } from 'zustand';
 import { entityKey, parsePlace, type EntityMap, type EntityType, type InteriorDto, type PlaceDto, type ServerMessage, type SkuDto, type SiteDto, type Snapshot, type UserDto } from '@warehoused/contracts';
 import { motion } from './motion';
 
-export type SelectionType = 'site' | 'truck' | 'forklift' | 'pallet' | 'dock' | 'shipment' | 'place' | 'aisle' | 'receipt';
+export type SelectionType = 'site' | 'truck' | 'forklift' | 'pallet' | 'dock' | 'shipment' | 'place' | 'aisle' | 'receipt' | 'count';
 export interface Selection { type: SelectionType; id: string }
 export type Entities = { [K in EntityType]: Record<string, EntityMap[K]> };
-export type OpsTab = 'docks' | 'forklifts' | 'trucks' | 'receiving' | 'tasks' | 'equipment';
-export type ColourMode = 'product' | 'area' | 'status' | 'speed' | 'age' | 'fill';
+export type OpsTab = 'docks' | 'forklifts' | 'trucks' | 'receiving' | 'tasks' | 'control' | 'equipment';
+export type ColourMode = 'product' | 'area' | 'status' | 'speed' | 'age' | 'expiry' | 'counted' | 'fill';
 /** Positions of the building that is open. Loaded when it is opened, then kept current by the live feed. */
 export interface Interior { siteId: string; places: Record<string, PlaceDto>; skus: Record<string, SkuDto> }
 export interface Toast { id: number; tone: 'good' | 'bad'; text: string }
 
-const empty = (): Entities => ({ dock: {}, visit: {}, truck: {}, forklift: {}, task: {}, shipment: {}, pallet: {}, stock: {}, alert: {}, kpi: {}, receipt: {}, aisle: {}, place: {} });
+const empty = (): Entities => ({ dock: {}, visit: {}, truck: {}, forklift: {}, task: {}, shipment: {}, pallet: {}, stock: {}, alert: {}, kpi: {}, receipt: {}, aisle: {}, count: {}, place: {} });
 
 /** Finished things leave the live picture; their history stays in the API. */
 export function isGone(entity: EntityType, data: EntityMap[EntityType]): boolean {
   if (entity === 'visit') return (data as EntityMap['visit']).state === 'departed';
   if (entity === 'task') return ['done', 'cancelled'].includes((data as EntityMap['task']).status);
+  if (entity === 'count') return (data as EntityMap['count']).status === 'done';
   if (entity === 'alert') return (data as EntityMap['alert']).resolvedAt !== null;
   if (entity === 'receipt') return (data as EntityMap['receipt']).status === 'closed' && (data as EntityMap['receipt']).openIssues === 0;
   return false;
@@ -104,7 +105,7 @@ const YARD_SIDE = ['truck', 'dock', 'shipment'];
 /** Whether something can only be seen inside (true), only outside (false) or from both. */
 function isIndoors(s: State, { type, id }: Selection): boolean | null {
   if (YARD_SIDE.includes(type)) return false;
-  if (type === 'aisle' || type === 'receipt') return true;
+  if (type === 'aisle' || type === 'receipt' || type === 'count') return true;
   if (type === 'place') return parsePlace(id).kind !== 'yard';
   if (type === 'forklift') { const kind = s.entities.forklift[id]?.kind; return kind && kind !== 'forklift' ? true : null; }
   return null;

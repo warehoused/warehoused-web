@@ -8,7 +8,7 @@ import { Thumb } from '../scene/Thumbs';
 import { bay, dateTime, dockStatus, equipmentName, forkliftStatus, minutesLeft, number, palletStatus, shipmentStatus, taskText, time, truckStatus } from '../state/format';
 import { useCan, useClock, useCommand, useTelemetry } from '../state/hooks';
 import { useRows, useStore } from '../state/store';
-import { AisleDetail, AreaList, History, PlaceDetail, ReceiptDetail } from './Storage';
+import { AisleDetail, AreaList, CountDetail, History, PlaceDetail, ReceiptDetail, useRequestCount } from './Storage';
 
 export const version = (n: number) => ({ expectedVersion: n });
 
@@ -149,6 +149,36 @@ function PutawayChoice({ p }: { p: PalletDto }) {
     </Section>
   );
 }
+/** Counting, damage and what to do with goods in quarantine. */
+function StockActions({ p }: { p: PalletDto }) {
+  const operator = useCan('operator'), manager = useCan('manager'), [note, setNote] = useState<string | null>(null), ask = useRequestCount(p.placeId ?? '');
+  const damage = useCommand((text: string) => post(`pallets/${p.id}/damage`, { note: text, ...version(p.version) }), () => { setNote(null); return `${p.id} is blocked and goes to quarantine`; });
+  const decide = useCommand((action: 'release' | 'return' | 'write_off') => post(`pallets/${p.id}/hold`, { action, ...version(p.version) }), (_, action) => ({ release: `${p.id} is released to stock`, return: `${p.id} goes back to the supplier`, write_off: `${p.id} was written off` })[action]);
+  if (!operator) return null;
+  if (p.status === 'quarantine') {
+    const expired = p.hold?.reason === 'expired';
+    return (
+      <Section title="Decide">
+        {expired && <p className="mb-2 text-[13px]">Expired goods cannot be sold or returned.{!manager && ' A manager has to write them off.'}</p>}
+        <div className="flex flex-wrap gap-1.5">
+          {!expired && <><Button className="flex-1" disabled={decide.isPending} onClick={() => decide.mutate('release')}>Release to stock</Button><Button className="flex-1" disabled={decide.isPending} onClick={() => decide.mutate('return')}>Return</Button></>}
+          {manager && <Button variant="danger" className="flex-1" disabled={decide.isPending} onClick={() => decide.mutate('write_off')}>Write off</Button>}
+        </div>
+      </Section>
+    );
+  }
+  if (p.counting || !['stored', 'picking', 'staged'].includes(p.status)) return null;
+  return (
+    <Section title="Stock control">
+      {note === null ? <div className="flex gap-1.5">{p.status !== 'staged' && <Button className="flex-1" disabled={ask.isPending} onClick={() => ask.mutate(undefined)}>Count it</Button>}<Button className="flex-1" onClick={() => setNote('')}>Report damage</Button></div> : (
+        <form onSubmit={(e) => { e.preventDefault(); damage.mutate(note.trim()); }}>
+          <label className="block text-xs font-semibold text-ink-2">What is wrong with it?<input autoFocus value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="For example: wrap torn, two cases crushed" className="mt-0.5 h-8 w-full rounded-lg border border-line bg-surface px-2 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-brand" /></label>
+          <div className="mt-1.5 flex gap-1.5"><Button type="submit" variant="danger" className="flex-1" disabled={damage.isPending}>Block this pallet</Button><Button type="button" onClick={() => setNote(null)}>Cancel</Button></div>
+        </form>
+      )}
+    </Section>
+  );
+}
 function PalletDetail({ id }: { id: string }) {
   const live = useRows('pallet')[id], pallets = useRows('pallet'), operator = useCan('operator'), [slot, setSlot] = useState<number | null>(null);
   const { data, error } = useQuery({ queryKey: ['pallet', id], queryFn: () => api<PalletDto>(`pallets/${id}`), refetchInterval: 5000 });
@@ -158,9 +188,12 @@ function PalletDetail({ id }: { id: string }) {
   const taken = new Set(Object.values(pallets).filter((x) => x.siteId === p.siteId && x.slot !== null).map((x) => x.slot));
   return (
     <Shell thumb={`pallet:${p.look}`} eyebrow={`Pallet · ${p.category}`} title={p.sku} subtitle={`${p.id} · ${p.skuId}`} status={palletStatus[p.status]}>
-      <KeyValue rows={[['Quantity', `${number(p.units)} units`], ['Gross weight', `${number(p.weightKg)} kg`], ['Site', p.siteId ?? 'None'], ['Location', p.placeId ? <LinkButton key="w" onClick={() => useStore.getState().select({ type: 'place', id: p.placeId! })}>{placeName(p.placeId)}</LinkButton> : p.location], ['Area', AREA_INFO[p.area].name], ['Lot', p.lot], ['Received', dateTime(p.receivedAt)]]} />
-      {operator && (p.status === 'stored' || p.status === 'received') && <PutawayChoice p={p} />}
-      {operator && p.area === 'dry' && (p.status === 'stored' || p.status === 'staged') && (
+      <KeyValue rows={[['Quantity', `${number(p.units)} units`], ['Gross weight', `${number(p.weightKg)} kg`], ['Site', p.siteId ?? 'None'], ['Location', p.placeId ? <LinkButton key="w" onClick={() => useStore.getState().select({ type: 'place', id: p.placeId! })}>{placeName(p.placeId)}</LinkButton> : p.location], ...(p.contents ? [['Shipment', p.lot]] : [['Area', AREA_INFO[p.area].name], ['Lot', p.lot], ['Received', dateTime(p.receivedAt)]]) as [string, ReactNode][], ...(p.expiresAt ? [['Expires', dateTime(p.expiresAt)]] as [string, ReactNode][] : []), ...(p.contents ? [] : [['Last counted', p.counting ? 'Being counted now' : dateTime(p.countedAt)]] as [string, ReactNode][])]} />
+      {p.hold && <p className="mt-2 rounded-lg bg-bad-soft p-2 text-[13px] text-bad"><b>{p.hold.reason === 'expired' ? 'Expired' : 'Damaged'}</b>{p.hold.note && `: ${p.hold.note}`}</p>}
+      {p.contents && <Section title="Contents"><ul className="divide-y divide-line">{p.contents.map((l) => <li key={l.skuId} className="flex justify-between gap-2 py-1 text-[13px]"><span className="min-w-0 truncate">{l.sku}</span><span className="shrink-0 text-ink-2 tabular-nums">{number(l.units)} units{l.lot && ` · ${l.lot}`}</span></li>)}</ul></Section>}
+      <StockActions p={p} />
+      {operator && !p.counting && (p.status === 'stored' || p.status === 'received') && <PutawayChoice p={p} />}
+      {operator && !p.counting && p.area === 'dry' && (p.status === 'stored' || p.status === 'staged') && (
         <Section title="Move to a yard slot">
           <div className="grid grid-cols-9 gap-1">{Array.from({ length: 9 }, (_, i) => <button key={i} type="button" aria-label={`Slot S${i + 1}${taken.has(i) ? ', taken' : ''}`} aria-pressed={slot === i} disabled={taken.has(i)} onClick={() => setSlot(i)} className={cx('h-8 rounded-md text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-3', slot === i ? 'bg-brand text-white' : 'bg-sunken hover:bg-brand-soft')}>{i + 1}</button>)}</div>
           <div className="mt-1.5 flex gap-1.5"><Button variant="primary" className="flex-1" disabled={slot === null || taken.has(slot) || move.isPending} onClick={() => move.mutate(slot!)}>Move</Button>{p.status === 'staged' && <Button className="flex-1" disabled={move.isPending} onClick={() => move.mutate('storage')}>Back to storage</Button>}</div>
@@ -210,6 +243,7 @@ export function Detail() {
   if (type === 'site') return <SiteDetail id={id} />;
   if (type === 'place') return <PlaceDetail key={id} id={id} />;
   if (type === 'aisle') return <AisleDetail key={id} id={id} />;
+  if (type === 'count') return <CountDetail key={id} id={id} />;
   if (type === 'receipt') return <ReceiptDetail key={id} id={id} />;
   if (type === 'pallet') return <PalletDetail key={id} id={id} />;
   if (type === 'shipment') return <ShipmentDetail key={id} id={id} />;

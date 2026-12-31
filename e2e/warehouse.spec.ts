@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { dockedPose, parseDockId, siteLayout, toWorld, type AisleDto, type AuditDto, type DockDto, type MovementDto, type PalletDto, type PlaceDto, type ReceiptDto, type Snapshot, type VisitDto } from '@warehoused/contracts';
+import { dockedPose, parseDockId, siteLayout, toWorld, type AisleDto, type AuditDto, type CountDto, type DockDto, type MovementDto, type PalletDto, type PlaceDto, type ReceiptDto, type Snapshot, type VisitDto } from '@warehoused/contracts';
 
 type Hook = { warehoused: { motion: { latest(id: string): { x: number; z: number } | null }; useStore: { getState(): { interior: { places: Record<string, PlaceDto> } | null; entities: { [K in keyof Snapshot['entities']]: Record<string, Snapshot['entities'][K][number]> } } } } };
 
@@ -172,6 +172,53 @@ test('a manager sets up an aisle, but not against the stock in it', async ({ pag
   expect((await fetched<AisleDto[]>(page, 'aisles')).find((a) => a.id === 'WH-03-C')?.speed).toBe('slow');
 });
 
+test('a count finds missing goods, and a manager corrects the stock', async ({ page }) => {
+  test.setTimeout(process.env.CI ? 420_000 : 150_000);
+  await signIn(page, 'manager');
+  await page.keyboard.press('1');
+  await page.getByRole('button', { name: 'Demo controls' }).click();
+  await page.getByRole('button', { name: 'Miscount a position' }).click();
+  const panel = page.getByRole('region', { name: /^CNT-\d+ details/ });
+  await expect(panel).toContainText('Hidden from the counter');
+  const id = await panel.getByRole('heading', { level: 2 }).innerText();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: /Stock control/ }).click();
+  await page.getByRole('tabpanel').getByRole('button', { name: new RegExp(id) }).click();
+  await post(page, 'demo/speed', { speed: 10 });
+  await expect(panel).toContainText('Needs a decision', { timeout: process.env.CI ? 300_000 : 100_000 });
+  await post(page, 'demo/speed', { speed: 1 });
+  const count = await fetched<CountDto>(page, `counts/${id}`);
+  expect(count.counted).toBeLessThan(count.expected!);
+  await panel.getByRole('button', { name: 'Correct the stock' }).click();
+  await expect(page.getByText(`${id} was approved, the stock is corrected`)).toBeVisible();
+  await expect(panel).toContainText('Approved');
+  expect((await fetched<PalletDto>(page, `pallets/${count.palletId}`)).units).toBe(count.counted);
+  expect((await fetched<MovementDto[]>(page, `movements?siteId=WH-01&palletId=${count.palletId}`))[0]).toMatchObject({ kind: 'adjust', unitDelta: count.counted! - count.expected! });
+});
+
+test('a damaged pallet is blocked, taken to quarantine and written off', async ({ page }) => {
+  test.setTimeout(process.env.CI ? 420_000 : 150_000);
+  await signIn(page, 'manager');
+  await page.keyboard.press('4');
+  await page.keyboard.press('i');
+  await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle A' }).click();
+  await page.getByRole('gridcell').getByRole('button', { name: /^(?!.*(: free|on its way)).+$/ }).first().click();
+  await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
+  const panel = page.getByRole('region', { name: / details$/ }), palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
+  await panel.getByRole('button', { name: 'Report damage' }).click();
+  await panel.getByLabel('What is wrong with it?').fill('Two cases crushed');
+  await panel.getByRole('button', { name: 'Block this pallet' }).click();
+  await expect(page.getByText(`${palletId} is blocked and goes to quarantine`)).toBeVisible();
+  await expect(panel).toContainText('Damaged: Two cases crushed');
+  await post(page, 'demo/speed', { speed: 10 });
+  await expect(panel).toContainText('In quarantine', { timeout: process.env.CI ? 300_000 : 100_000 });
+  await post(page, 'demo/speed', { speed: 1 });
+  await panel.getByRole('button', { name: 'Write off' }).click();
+  await expect(page.getByText(`${palletId} was written off`)).toBeVisible();
+  expect((await fetched<PalletDto>(page, `pallets/${palletId}`)).status).toBe('written_off');
+  expect((await fetched<MovementDto[]>(page, `movements?siteId=WH-04&palletId=${palletId}`)).slice(0, 3).map((m) => m.kind)).toEqual(['write_off', 'quarantine', 'block']);
+});
+
 test('a viewer can look inside but not change anything there', async ({ page }) => {
   await signIn(page, 'viewer');
   await page.getByRole('button', { name: 'Look inside', exact: true }).click();
@@ -184,6 +231,8 @@ test('a viewer can look inside but not change anything there', async ({ page }) 
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: /level 1 details/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Count this position' })).toHaveCount(0);
+  expect(await post(page, 'counts', { placeId: 'WH-01-A01-1' })).toBe(403);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('region', { name: 'Rack colours' })).toHaveCount(0);

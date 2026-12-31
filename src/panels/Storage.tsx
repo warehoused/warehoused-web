@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { AREA_INFO, AREAS, parsePlace, placeName, rackGrid, rackId, RACK, siteLayout, SPEEDS, type AisleDto, type AislePreview, type MovementDto, type PlaceDto, type ReceiptDto } from '@warehoused/contracts';
+import { AREA_INFO, AREAS, parsePlace, placeName, rackGrid, rackId, RACK, siteLayout, SPEEDS, type AisleDto, type AislePreview, type CountDto, type MovementDto, type PlaceDto, type ReceiptDto } from '@warehoused/contracts';
 import { Badge, Button, cx, KeyValue, LinkButton, Progress } from '@warehoused/ui';
 import { api, post } from '../api/client';
 import { aisleFill, AREA_COLOUR, colourOf } from '../state/colours';
-import { dateTime, lineState, movementName, number, receiptStatus, signed, whereName } from '../state/format';
+import { countOutcome, countStatus, dateTime, lineState, movementName, number, receiptStatus, signed, whereName } from '../state/format';
 import { useCan, useClock, useCommand } from '../state/hooks';
 import { useRows, useStore } from '../state/store';
 import { Section, Shell, version } from './Detail';
@@ -47,16 +47,52 @@ export function History({ siteId, filter }: { siteId: string; filter: string }) 
   );
 }
 
+export function useRequestCount(placeId: string) {
+  const select = useStore((s) => s.select);
+  return useCommand(() => post<CountDto>('counts', { placeId }), (c) => { select({ type: 'count', id: c.id }, false); return `${c.id} was started`; });
+}
+
+/** A count, and the decision a large difference needs. */
+export function CountDetail({ id }: { id: string }) {
+  const live = useRows('count')[id], manager = useCan('manager'), select = useStore((s) => s.select);
+  const { data, error } = useQuery({ queryKey: ['count', id], queryFn: () => api<CountDto>(`counts/${id}`), refetchInterval: live ? false : 5000 }), c = live && (!data || live.version >= data.version) ? live : data;
+  const decide = useCommand((approve: boolean) => post<CountDto>(`counts/${id}/decide`, { approve, ...version(c!.version) }), (r, approve) => { if (approve) return `${id} was approved, the stock is corrected`; select({ type: 'count', id: r.id }, false); return `${r.id} counts it again`; });
+  if (!c) return <Shell thumb="picker" eyebrow="Count" title={id} subtitle={error ? error.message : 'Loading…'}>{null}</Shell>;
+  const off = c.expected !== null && c.counted !== null ? c.counted - c.expected : null;
+  return (
+    <Shell thumb="picker" eyebrow={`Count · ${c.siteId}`} title={c.id} subtitle={c.sku} status={c.outcome ? countOutcome[c.outcome] : countStatus[c.status]}>
+      <KeyValue rows={[
+        ['Position', <LinkButton key="w" onClick={() => select({ type: 'place', id: c.placeId })}>{placeName(c.placeId)}</LinkButton>], ['Pallet', <LinkButton key="p" onClick={() => select({ type: 'pallet', id: c.palletId })}>{c.palletId}</LinkButton>],
+        ['Counted', c.counted === null ? 'Not yet' : `${number(c.counted)} units`], ['Expected', c.expected === null ? 'Hidden from the counter' : `${number(c.expected)} units`],
+        ...(off === null ? [] : [['Difference', off ? `${signed(off)} units` : 'None']] as [string, ReactNode][]),
+        ['Why', c.reason === 'scheduled' ? 'It was due' : 'Someone asked for it'], ['Started', dateTime(c.openedAt)], ...(c.closedAt ? [['Finished', dateTime(c.closedAt)]] as [string, ReactNode][] : []), ...(c.actor ? [['By', c.actor.split('@')[0]]] as [string, ReactNode][] : []),
+      ]} />
+      {c.status === 'recount' && <p className="mt-2 text-[13px] text-ink-2">The first count was too far off, so it is counted a second time.</p>}
+      {c.status === 'review' && (
+        <Section title="Decide">
+          <p className="mb-2 text-[13px]">Two counts found {number(c.counted!)} units where {number(c.expected!)} are recorded.{!c.counted && ' Approving removes the pallet and frees its position.'}</p>
+          {manager ? <div className="flex gap-1.5"><Button variant="primary" className="flex-1" disabled={decide.isPending} onClick={() => decide.mutate(true)}>Correct the stock</Button><Button className="flex-1" disabled={decide.isPending} onClick={() => decide.mutate(false)}>Count again</Button></div> : <p className="text-[13px] text-ink-2">A manager has to decide.</p>}
+        </Section>
+      )}
+    </Shell>
+  );
+}
+
 export function PlaceDetail({ id }: { id: string }) {
-  const at = parsePlace(id), place = usePlaces(at.siteId)?.[id], select = useStore((s) => s.select), sku = useStore((s) => s.interior?.skus[place?.skuId ?? '']);
+  const at = parsePlace(id), place = usePlaces(at.siteId)?.[id], select = useStore((s) => s.select), sku = useStore((s) => s.interior?.skus[place?.skuId ?? '']), face = useStore((s) => s.interior?.skus[place?.face ?? '']);
+  const operator = useCan('operator'), open = Object.values(useRows('count')).find((c) => c.placeId === id), ask = useRequestCount(id);
   const aisle = useAisles(at.siteId).find((a) => at.kind === 'rack' && a.letter === at.aisle);
   const status = !place ? undefined : ({ free: ['Free', 'neutral'], reserved: ['A pallet is on its way', 'info'], occupied: ['Occupied', 'good'] } as const)[place.status];
   const rows: [string, ReactNode][] = [];
   if (aisle && at.kind === 'rack') rows.push(['Aisle', <LinkButton key="a" onClick={() => select({ type: 'aisle', id: aisle.id })}>{aisle.letter}, {AREA_INFO[aisle.area].name.toLowerCase()} {AREA_INFO[aisle.area].celsius} °C</LinkButton>], ['Weight limit', `${number(RACK.maxKg[at.level - 1]!)} kg`]);
-  if (place?.palletId) rows.push(['Pallet', <LinkButton key="p" onClick={() => select({ type: 'pallet', id: place.palletId! })}>{place.palletId}</LinkButton>], ['Product', sku?.name ?? place.skuId], ['Since', dateTime(place.since)]);
+  if (place?.face) rows.push(['Pick face for', face?.name ?? place.face]);
+  if (place?.palletId) rows.push(['Pallet', <LinkButton key="p" onClick={() => select({ type: 'pallet', id: place.palletId! })}>{place.palletId}</LinkButton>], ['Product', sku?.name ?? place.skuId], ['Since', dateTime(place.since)], ['Expires', place.expiresAt ? dateTime(place.expiresAt) : 'Does not expire'], ['Last counted', dateTime(place.countedAt)]);
+  if (open) rows.push(['Count', <LinkButton key="c" onClick={() => select({ type: 'count', id: open.id })}>{open.id}</LinkButton>]);
   return (
     <Shell thumb={sku ? `pallet:${sku.look}` : `site:${at.siteId}`} eyebrow={`${{ rack: 'Rack position', lane: 'Lane at a bay', hold: 'Quarantine', yard: 'Yard slot' }[at.kind]} · ${at.siteId}`} title={placeName(id)} subtitle={id} status={status}>
-      <KeyValue rows={rows} /><History siteId={at.siteId} filter={`placeId=${id}`} />
+      <KeyValue rows={rows} />
+      {operator && at.kind === 'rack' && place?.status === 'occupied' && !open && <Button className="mt-2 w-full" disabled={ask.isPending} onClick={() => ask.mutate(undefined)}>Count this position</Button>}
+      <History siteId={at.siteId} filter={`placeId=${id}`} />
     </Shell>
   );
 }
@@ -83,8 +119,8 @@ function RackFront({ aisle, places, side }: { aisle: AisleDto; places: Record<st
             const c = p && full ? colourOf(colour === 'product' ? 'status' : colour, p, { sku, pallet: entities.pallet[p.palletId ?? ''], aisle, fill, clock }) : null;
             return (
               <span role="gridcell" key={b} className="flex-1"><button type="button" data-at={`${x},${y}`} tabIndex={focus[0] === x && focus[1] === y ? 0 : -1} onFocus={() => setFocus([x, y])} onClick={() => select({ type: 'place', id })}
-                aria-label={`${placeName(id)}: ${full ? sku?.name ?? 'occupied' : p?.status === 'reserved' ? 'a pallet is on its way' : 'free'}`} title={full ? sku?.name : undefined}
-                className={cx('block h-6 w-full rounded-sm border outline-none hover:border-brand focus-visible:ring-2 focus-visible:ring-brand', full ? 'border-transparent' : p?.status === 'reserved' ? 'border-dashed border-brand bg-brand-soft' : 'border-line bg-surface')} style={c ? { background: c } : undefined} /></span>
+                aria-label={`${placeName(id)}${p?.face ? ', pick face' : ''}: ${full ? sku?.name ?? 'occupied' : p?.status === 'reserved' ? 'a pallet is on its way' : 'free'}`} title={full ? sku?.name : undefined}
+                className={cx('block h-6 w-full rounded-sm border outline-none hover:border-brand focus-visible:ring-2 focus-visible:ring-brand', full ? 'border-transparent' : p?.status === 'reserved' ? 'border-dashed border-brand bg-brand-soft' : 'border-line bg-surface', p?.face && 'border-b-2 border-b-warn-mark')} style={c ? { background: c } : undefined} /></span>
             );
           })}</div>
       ))}
@@ -94,8 +130,8 @@ function RackFront({ aisle, places, side }: { aisle: AisleDto; places: Record<st
 }
 
 function AisleForm({ aisle }: { aisle: AisleDto }) {
-  const [next, setNext] = useState({ area: aisle.area, speed: aisle.speed, levels: aisle.levels, status: aisle.status }), top = rackGrid(siteLayout(aisle.siteId)).levels;
-  const same = next.area === aisle.area && next.speed === aisle.speed && next.levels === aisle.levels && next.status === aisle.status, body = { ...next, ...version(aisle.version) };
+  const [next, setNext] = useState({ area: aisle.area, speed: aisle.speed, levels: aisle.levels, status: aisle.status, picks: aisle.picks }), top = rackGrid(siteLayout(aisle.siteId)).levels;
+  const same = next.area === aisle.area && next.speed === aisle.speed && next.levels === aisle.levels && next.status === aisle.status && next.picks === aisle.picks, body = { ...next, ...version(aisle.version) };
   const { data: preview, error } = useQuery({ queryKey: ['aisle-preview', aisle.id, body], queryFn: () => post<AislePreview>(`aisles/${aisle.id}/preview`, body), enabled: !same });
   const save = useCommand(() => api<AisleDto>(`aisles/${aisle.id}`, { method: 'PUT', body }), () => `Aisle ${aisle.letter} was changed`);
   const pick = <K extends keyof typeof next>(key: K, label: string, options: [(typeof next)[K], string][]) => (
@@ -107,11 +143,12 @@ function AisleForm({ aisle }: { aisle: AisleDto }) {
       <div className="grid grid-cols-2 gap-2">
         {pick('area', 'Temperature area', AREAS.map((a) => [a, `${AREA_INFO[a].name} ${AREA_INFO[a].celsius} °C`]))}{pick('speed', 'Preferred products', SPEEDS.map((s) => [s, { fast: 'Fast-moving', medium: 'Medium', slow: 'Slow-moving' }[s]]))}
         {pick('levels', 'Rack levels', Array.from({ length: top }, (_, i) => [i + 1, `${i + 1} ${i ? 'levels' : 'level'}`]))}{pick('status', 'Aisle', [['open', 'Open'], ['closed', 'Closed']])}
+        {pick('picks', 'Loose cases', [[true, 'Picked here'], [false, 'Not here']])}
       </div>
       {!same && (
         <div aria-live="polite" className="mt-2 rounded-lg bg-sunken p-2 text-[13px]">
           {error ? <p className="text-bad">{error.message}</p> : !preview ? <p className="text-ink-2">Checking the change…</p> : <ul className="space-y-0.5">{preview.problems.map((p) => <li key={p} className="font-semibold text-bad">{p}.</li>)}{preview.effects.map((e) => <li key={e}>{e}.</li>)}</ul>}
-          <div className="mt-2 flex gap-1.5"><Button variant="primary" className="flex-1" disabled={!preview?.allowed || save.isPending} onClick={() => save.mutate(undefined)}>Apply change</Button><Button onClick={() => setNext({ area: aisle.area, speed: aisle.speed, levels: aisle.levels, status: aisle.status })}>Undo</Button></div>
+          <div className="mt-2 flex gap-1.5"><Button variant="primary" className="flex-1" disabled={!preview?.allowed || save.isPending} onClick={() => save.mutate(undefined)}>Apply change</Button><Button onClick={() => setNext({ area: aisle.area, speed: aisle.speed, levels: aisle.levels, status: aisle.status, picks: aisle.picks })}>Undo</Button></div>
         </div>
       )}
     </Section>
@@ -145,7 +182,7 @@ export function ReceiptDetail({ id }: { id: string }) {
         <ul className="divide-y divide-line">{r.lines.map((l) => (
           <li key={l.palletId} className="py-1.5 text-[13px]">
             <div className="flex items-center justify-between gap-2"><LinkButton onClick={() => select({ type: 'pallet', id: l.palletId })}>{l.palletId}</LinkButton><span className="min-w-0 flex-1 truncate">{l.sku}</span><span className="font-semibold tabular-nums">{l.counted === null ? l.expected : l.counted === l.expected ? l.counted : `${l.counted} of ${l.expected}`}</span></div>
-            <div className="mt-0.5 flex items-center justify-between gap-2"><span className="text-xs text-ink-2">{lineState[l.state]}</span>{l.issue && <Badge tone={l.resolution ? 'neutral' : 'warn'}>{issueText[l.issue]}{l.resolution && `, ${l.resolution}`}</Badge>}</div>
+            <div className="mt-0.5 flex items-center justify-between gap-2"><span className="text-xs text-ink-2">{lineState[l.state]}</span>{l.issue && <Badge tone={l.resolution ? 'neutral' : 'warn'}>{issueText[l.issue]}{l.resolution && `, ${l.resolution.replace('_', ' ')}`}</Badge>}</div>
             {operator && l.issue && !l.resolution && (l.issue !== 'damaged' ? <div className="mt-1 flex justify-end">{decide(l.palletId, 'accept', 'Accept count')}</div>
               : l.state === 'quarantined' && <div className="mt-1 flex justify-end gap-1.5">{decide(l.palletId, 'release', 'Release to stock')}{decide(l.palletId, 'return', 'Return')}</div>)}
           </li>

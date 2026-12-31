@@ -33,6 +33,7 @@ function viewOf(selection: Selection | null, siteId: string | null): View | null
   if (selection.type === 'site') return home(selection.id);
   if (selection.type === 'aisle') { const [, n, letter] = selection.id.split('-'); return aisleView(`WH-${n}`, letter!, RACK.frontZ - 7, 74); }
   if (selection.type === 'place') return placeView(selection.id);
+  if (selection.type === 'count') { const at = useStore.getState().entities.count[selection.id]?.placeId; return at ? placeView(at) : null; }
   if (selection.type === 'receipt') return siteId ? home(siteId) : null;
   if (selection.type === 'truck' || selection.type === 'forklift') {
     const p = motion.latest(selection.id);
