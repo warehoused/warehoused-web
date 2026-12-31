@@ -3,6 +3,7 @@ import { NoToneMapping, PCFSoftShadowMap } from 'three';
 import { useStore } from '../state/store';
 import { CameraRig } from './Camera';
 import { Interior } from './Interior';
+import { Pace } from './Pace';
 import { Sites } from './Sites';
 import { Statics } from './Statics';
 import { Vehicles } from './Vehicles';
@@ -16,6 +17,7 @@ export function Scene() {
       <color attach="background" args={['#dfe8fb']} />
       <fog attach="fog" args={['#dfe8fb', 760, 1500]} />
       <hemisphereLight args={['#ffffff', '#d3ddfa', 1.85]} />
+      <Pace />
       <CameraRig />
       <Statics />
       <Sites />

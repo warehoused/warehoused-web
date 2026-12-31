@@ -10,8 +10,14 @@ async function signIn(page: Page, role: string) {
   await page.goto('/');
   await page.getByLabel('Email').fill(user.email);
   await page.getByLabel('Password').fill(user.password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('status')).toContainText('Live', { timeout: 60_000 });
+  const status = page.getByRole('status'), refused = page.getByText(/^Rate limit exceeded/);
+  await expect(async () => {
+    // The tests can sign in more often per minute than the API allows anyone to.
+    if (!(await status.count())) await page.getByRole('button', { name: 'Sign in' }).click({ timeout: 2000 });
+    await expect(status.or(refused).first()).toBeVisible();
+    await expect(status).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 90_000, intervals: [5000] });
+  await expect(status).toContainText('Live', { timeout: 60_000 });
 }
 const post = (page: Page, path: string, body: unknown) => page.evaluate(async ([p, b]) => (await fetch(`/api/v1/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: b })).status, [path, JSON.stringify(body)] as const);
 const entities = (page: Page) => page.evaluate(() => { const e = (window as unknown as Hook).warehoused.useStore.getState().entities; return { visits: Object.values(e.visit), docks: Object.values(e.dock) }; });
@@ -125,8 +131,8 @@ test('a pallet moved by hand shows the same place in the rack, the panel, the hi
   const option = panel.getByRole('listitem').filter({ hasText: 'Recommended' });
   await expect(option).toContainText('Frozen area');
   const target = (await option.locator('p').first().innerText()).replace('Recommended', '').trim();
-  await option.getByRole('button', { name: 'Use' }).click();
-  await expect(page.getByText(`${palletId} goes to ${target}`)).toBeVisible();
+  // The message is only there for a few seconds, so the wait starts before the click.
+  await Promise.all([expect(page.getByText(`${palletId} goes to ${target}`)).toBeVisible(), option.getByRole('button', { name: 'Use' }).click()]);
   await post(page, 'demo/speed', { speed: 10 });
   await expect(panel.getByRole('button', { name: target })).toBeVisible({ timeout: 90_000 });
   await post(page, 'demo/speed', { speed: 1 });
