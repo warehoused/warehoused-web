@@ -54,3 +54,15 @@ jobs:
           curl -fsS http://localhost:8080/ | grep -q Warehoused
           for i in $(seq 60); do docker compose logs simulator | grep -q 'Running 25 trucks' && exit 0; sleep 2; done
           docker compose logs; exit 1
+      - name: The hosted setup starts, and tells visitors apart
+        working-directory: warehoused-web
+        env: { DEMO_HOST: demo.example.com, POSTGRES_PASSWORD: ci, JWT_SECRET: ci-only-ci-only-ci-only-ci-only-ci }
+        run: |
+          docker compose down
+          dc() { docker compose -p hosted -f docker-compose.hosted.yml "$@"; }
+          dc up -d --build --wait --wait-timeout 240 || { dc logs; exit 1; }
+          test -z "$(dc ps --format '{{.Ports}}' | grep -E '0\.0\.0\.0|\[::\]' || true)"
+          web=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(dc ps -q web)")
+          curl -fsS "http://$web:8080/" | grep -q Warehoused
+          curl -fsS -o /dev/null -H 'X-Forwarded-For: 203.0.113.7' "http://$web:8080/?visitor"
+          dc logs web | grep -q '203.0.113.7' || { dc logs web; exit 1; }

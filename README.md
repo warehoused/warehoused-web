@@ -41,6 +41,19 @@ docker compose up --build
 
 Then open http://localhost:8080. Read the passwords with `docker compose exec api cat /data/demo-credentials.json`.
 
+### Host it
+
+`docker-compose.hosted.yml` runs the demo behind an HTTPS proxy you already have. It publishes no ports, limits memory and CPU, and restores the demo data every 24 hours.
+
+In Dokploy:
+
+1. Create a Compose service from this repository with the compose path `./docker-compose.hosted.yml`
+2. Set `DEMO_HOST`, `POSTGRES_PASSWORD` and `JWT_SECRET` in its environment. Use long random values for the last two, letters and digits only
+3. Add your domain to the `web` service, port 8080, with HTTPS
+4. Deploy, then read the accounts in the `api` container: `cat /data/demo-credentials.json`
+
+Everyone shares one yard. Give visitors the viewer account unless they should be able to change it. Run one `api` container only.
+
 ## Controls
 
 | Input | Action |

@@ -1,0 +1,62 @@
+# Hosts the demo behind an existing HTTPS proxy, such as Traefik in Dokploy.
+# Point the proxy at the "web" service, port 8080. Nothing is published on the host.
+#
+# Required: DEMO_HOST (such as demo.example.com), POSTGRES_PASSWORD, JWT_SECRET (32+ characters).
+# Optional: DEMO_RESET_HOURS, default 24.
+x-service: &service
+  restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  logging: { driver: json-file, options: { max-size: 10m, max-file: '3' } }
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: warehoused
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes: ['postgres:/var/lib/postgresql/data']
+    healthcheck: { test: ['CMD', 'pg_isready', '-U', 'postgres', '-d', 'warehoused'], interval: 5s, retries: 30 }
+    mem_limit: 512m
+    cpus: 0.5
+  api:
+    <<: *service
+    build: https://github.com/warehoused/warehoused-api.git#main
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/warehoused
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      WEB_ORIGINS: https://${DEMO_HOST:?Set DEMO_HOST}
+      TRUST_PROXY: '1'
+      DEMO_MODE: 'true'
+      DEMO_RESET_HOURS: ${DEMO_RESET_HOURS:-24}
+    volumes: ['data:/data']
+    depends_on: { postgres: { condition: service_healthy } }
+    mem_limit: 768m
+    cpus: 0.75
+  simulator:
+    <<: *service
+    build: https://github.com/warehoused/warehoused-simulator.git#main
+    environment: { API_URL: 'http://api:4000', CREDENTIALS_FILE: /data/demo-credentials.json }
+    volumes: ['data:/data:ro']
+    depends_on: { api: { condition: service_healthy } }
+    mem_limit: 384m
+    cpus: 0.5
+  web:
+    <<: *service
+    build: .
+    expose: ['8080']
+    configs: [{ source: visitor-address, target: /etc/nginx/conf.d/visitor-address.conf }]
+    depends_on: { api: { condition: service_healthy } }
+    mem_limit: 64m
+    cpus: 0.25
+
+configs:
+  # The proxy in front adds the visitor's address. Without this, all visitors would share one sign-in limit.
+  visitor-address:
+    content: |
+      set_real_ip_from 10.0.0.0/8;
+      set_real_ip_from 172.16.0.0/12;
+      set_real_ip_from 192.168.0.0/16;
+      real_ip_header X-Forwarded-For;
+
+volumes: { postgres: {}, data: {} }
