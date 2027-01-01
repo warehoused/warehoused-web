@@ -24,7 +24,7 @@ export const countOutcome: Record<NonNullable<CountDto['outcome']>, Look> = { ma
 export const shipmentStatus: Record<ShipmentDto['status'], Look> = { confirmed: ['Confirmed', 'neutral'], picked: ['Picked', 'info'], loaded: ['Loaded', 'info'], in_transit: ['In transit', 'info'], delivered: ['Delivered', 'good'] };
 export const receiptStatus: Record<ReceiptDto['status'], Look> = { expected: ['Expected', 'neutral'], unloading: ['Unloading', 'info'], checking: ['Checking', 'info'], putaway: ['Putting away', 'info'], closed: ['Complete', 'good'] };
 export const lineState: Record<ReceiptLineDto['state'], string> = { expected: 'On the truck', unloaded: 'Waiting for a check', checked: 'Checked', stored: 'Stored', quarantined: 'In quarantine', missing: 'Not on the truck', returned: 'Returned' };
-export const equipmentName: Record<EquipmentKind, string> = { forklift: 'Forklift', reach: 'Aisle truck', checker: 'Checker', picker: 'Order picker' };
+export const equipmentName: Record<EquipmentKind, string> = { forklift: 'Forklift', reach: 'Aisle truck', checker: 'Checker', picker: 'Order picker', jack: 'Pallet jack' };
 export const movementName: Record<MovementDto['kind'], string> = { receive: 'Received', putaway: 'Put away', pick: 'Picked', ship: 'Shipped', move: 'Moved', quarantine: 'Quarantined', release: 'Released', return: 'Returned', adjust: 'Corrected', case: 'Cases picked', replenish: 'Refilled', block: 'Blocked', write_off: 'Written off', count: 'Counted' };
 /** Movements name a place, a truck or a company. */
 export function whereName(id: string) { try { return placeName(id); } catch { return id; } }

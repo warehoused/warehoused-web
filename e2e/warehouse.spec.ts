@@ -126,6 +126,7 @@ test('a pallet moved by hand shows the same place in the rack, the panel, the hi
   await position.click();
   await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
   const panel = page.getByRole('region', { name: 'Frozen Peas 10 kg details' });
+  await expect(panel.locator('h2 + p')).toHaveText(/^PAL-/);
   const palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
   await panel.getByRole('button', { name: 'Choose another position' }).click();
   const option = panel.getByRole('listitem').filter({ hasText: 'Recommended' });
@@ -210,7 +211,9 @@ test('a damaged pallet is blocked, taken to quarantine and written off', async (
   await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle A' }).click();
   await page.getByRole('gridcell').getByRole('button', { name: /^(?!.*(: free|on its way)).+$/ }).first().click();
   await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
-  const panel = page.getByRole('region', { name: / details$/ }), palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
+  const panel = page.getByRole('region', { name: / details$/ });
+  await expect(panel.locator('h2 + p')).toHaveText(/^PAL-/);
+  const palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
   await panel.getByRole('button', { name: 'Report damage' }).click();
   await panel.getByLabel('What is wrong with it?').fill('Two cases crushed');
   await panel.getByRole('button', { name: 'Block this pallet' }).click();

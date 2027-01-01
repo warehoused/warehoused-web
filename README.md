@@ -13,7 +13,7 @@ Press `I` to look inside a building. Every rack position on screen is a position
 - **Loading:** goods are picked to a lane first, and the truck is called when they are ready
 - **Movements:** every pallet and position has a history of what moved, when, why and by whom
 - **Cycle counts:** fast-moving positions are counted more often, and anyone may ask for a count. The counter does not see the expected number. Small differences are corrected, large ones need a second count and a manager
-- **Case picking:** some orders need loose cases. Order pickers take them from ground-level pick faces, which are refilled before they run out
+- **Case picking:** some orders need loose cases. Pallet jacks collect them from ground-level pick faces, which are refilled before they run out
 - **Damage and expiry:** the earliest expiry ships first. Damaged and expired goods are blocked at once, taken to quarantine, and released, returned or written off
 - **Aisle setup:** managers change the area, levels, preferred products or close an aisle. Changes that would strand stock are refused
 
