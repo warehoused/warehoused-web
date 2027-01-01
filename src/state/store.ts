@@ -68,10 +68,13 @@ export const useStore = create<State>((set, get) => ({
   apply(m) {
     if (m.t === 'positions') motion.receive(m.positions, m.routes, m.clock);
     else if (m.t === 'status') set({ speed: m.speed, paused: m.paused, simulatorOnline: m.simulatorOnline });
-    else if (m.t === 'upsert' && m.entity === 'place') set((s) => ({ interior: withPlace(s.interior, m.data as PlaceDto) }));
-    else if (m.t === 'upsert') set((s) => ({ entities: applyUpsert(s.entities, m.entity, m.data) }));
+    else if (m.t === 'upsert') {
+      waiting.push(m);
+      timer ??= setTimeout(flush, BATCH_MS);
+    }
     else {
       const { data } = m, first = !get().ready;
+      waiting.length = 0;
       setLayouts(data.sites.map((x) => x.layout));
       motion.reset(data.positions, data.routes, data.clock);
       set({ ready: true, link: 'live', speed: data.speed, paused: data.paused, simulatorOnline: data.simulatorOnline, sites: data.sites, entities: fromSnapshot(data) });
@@ -81,13 +84,14 @@ export const useStore = create<State>((set, get) => ({
   // Changing site from inside one building leads inside the next one.
   setInside: (inside) => set((s) => (s.siteId && s.inside !== inside ? { inside, hall: inside ? hallOfSelection(s, s.selection) ?? s.hall ?? firstHall(s.siteId) : s.hall, selection: { type: 'site', id: s.siteId }, follow: false, tab: inside ? 'receiving' : 'docks', focus: s.focus + 1 } : {})),
   openHall: (code) => set((s) => (s.siteId ? { hall: code, inside: true, selection: { type: 'site', id: s.siteId }, follow: false, tab: s.inside ? s.tab : 'receiving', focus: s.focus + 1 } : {})),
-  loadInterior: (d) => set((s) => {
+  loadInterior: (d) => { flush(); set((s) => {
     // Updates can overtake the answer, so the newer of the two wins.
     const early = s.interior?.siteId === d.siteId ? s.interior.places : {};
     const places = Object.fromEntries(d.places.map((p) => [p.id, (early[p.id]?.version ?? -1) > p.version ? early[p.id]! : p]));
     return { interior: { siteId: d.siteId, places, skus: Object.fromEntries(d.skus.map((k) => [k.id, k])) } };
-  }),
-  openSite: (id) => set((s) => ({ siteId: id, hall: id && id !== s.siteId ? firstHall(id) : s.hall, inside: s.inside && id !== null, tab: s.inside && id === null ? 'docks' : s.tab, selection: id ? { type: 'site', id } : null, follow: false, focus: s.focus + 1 })),
+  }); },
+  // A network of one is that site.
+  openSite: (to) => set((s) => { const id = to ?? (s.sites.length === 1 ? s.sites[0]!.id : null); return { siteId: id, hall: id && id !== s.siteId ? firstHall(id) : s.hall, inside: s.inside && id !== null, tab: s.inside && id === null ? 'docks' : s.tab, selection: id ? { type: 'site', id } : null, follow: false, focus: s.focus + 1 }; }),
   select: (selection, move = true) => set((s) => {
     const siteId = selection ? siteOf(s.entities, selection) ?? s.siteId : s.siteId;
     const indoors = selection ? isIndoors(s, selection) : null, inside = indoors ?? s.inside;
@@ -100,9 +104,21 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
-const withPlace = (interior: Interior | null, place: PlaceDto): Interior => {
-  const base = interior?.siteId === place.siteId ? interior : { siteId: place.siteId, places: {}, skus: {} };
-  return { ...base, places: { ...base.places, [place.id]: place } };
+type Upsert = Extract<ServerMessage, { t: 'upsert' }>;
+/** At ten times the speed there are dozens of changes a second, and each one would draw the panels again. */
+const BATCH_MS = 200;
+const waiting: Upsert[] = [];
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Applies every change that has come in, as one. */
+export function flush() {
+  clearTimeout(timer);
+  timer = undefined;
+  const batch = waiting.splice(0), places = batch.flatMap((m) => (m.entity === 'place' ? [m.data as PlaceDto] : [])), rest = batch.filter((m) => m.entity !== 'place');
+  if (batch.length) useStore.setState((s) => ({ ...(rest.length && { entities: rest.reduce((e, m) => applyUpsert(e, m.entity, m.data), s.entities) }), ...(places.length && { interior: withPlaces(s.interior, places) }) }));
+}
+const withPlaces = (interior: Interior | null, places: PlaceDto[]): Interior => {
+  const siteId = places.at(-1)!.siteId, base = interior?.siteId === siteId ? interior : { siteId, places: {}, skus: {} };
+  return { ...base, places: { ...base.places, ...Object.fromEntries(places.filter((p) => p.siteId === siteId).map((p) => [p.id, p])) } };
 };
 const YARD_SIDE = ['truck', 'dock', 'shipment'];
 /** Whether something can only be seen inside (true), only outside (false) or from both. */

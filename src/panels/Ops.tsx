@@ -12,7 +12,7 @@ const RECEIPT_ORDER: ReceiptDto['status'][] = ['closed', 'checking', 'putaway', 
 function ForkliftRow({ f, task }: { f: ForkliftDto; task?: TaskDto }) {
   const live = useTelemetry(f.id), select = useStore((s) => s.select), selected = useStore((s) => s.selection?.id === f.id), b = live?.b ?? 0;
   const text = task ? (task.truckId ? `${task.truckId} · ${dockName(task.dockId)}` : taskText(task)) : f.status === 'idle' ? 'Waiting for work' : f.status === 'charging' ? 'Charging' : f.status === 'fault' ? 'Being repaired' : 'Back at the base';
-  return <ListRow title={f.id} subtitle={withSite(`${equipmentName[f.kind]}, ${hallName(f.siteId, f.hall).toLowerCase()}`, f.siteId)} body={text} selected={selected} onClick={() => select({ type: 'forklift', id: f.id })} badge={<Badge tone={forkliftStatus[f.status][1]}>{forkliftStatus[f.status][0]}</Badge>}
+  return <ListRow title={f.id} subtitle={withSite(equipmentName[f.kind], f.siteId)} body={text} selected={selected} onClick={() => select({ type: 'forklift', id: f.id })} badge={<Badge tone={forkliftStatus[f.status][1]}>{forkliftStatus[f.status][0]}</Badge>}
     trailing={onFoot(f.kind) ? null : <><Progress label={`${f.id} battery`} value={b} tone={b < 20 ? 'bad' : b < 40 ? 'warn' : 'good'} className="mb-0.5" />{Math.round(b)}%</>} />;
 }
 function TruckRow({ t, visit }: { t: TruckDto; visit?: VisitDto }) {

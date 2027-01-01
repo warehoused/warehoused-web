@@ -93,9 +93,9 @@ function SiteSwitcher() {
     )}>
       {(close) => (
         <>
-          <button type="button" onClick={() => { openSite(null); close(); }} className={cx('flex w-full items-center gap-3 rounded-lg p-2 text-left', siteId === null ? 'bg-brand-soft' : 'hover:bg-sunken')}>
+          {sites.length > 1 && <button type="button" onClick={() => { openSite(null); close(); }} className={cx('flex w-full items-center gap-3 rounded-lg p-2 text-left', siteId === null ? 'bg-brand-soft' : 'hover:bg-sunken')}>
             <span className="grid size-10 place-items-center rounded-lg bg-ink text-white"><Network size={18} /></span><span><span className="block text-sm font-bold">Network overview</span><span className="text-xs text-ink-2">All {sites.length} sites</span></span>
-          </button>
+          </button>}
           {sites.map((s) => {
             const f = facts(s.id);
             return (

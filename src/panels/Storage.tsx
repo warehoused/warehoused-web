@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { AREA_INFO, AREAS, hallOf, parsePlace, placeHall, placeName, rackId, RACK, siteLayout, SPEEDS, type AisleDto, type AislePreview, type CountDto, type MovementDto, type Place, type PlaceDto, type ReceiptDto } from '@warehoused/contracts';
 import { Badge, Button, cx, KeyValue, LinkButton, Progress } from '@warehoused/ui';
 import { api, post } from '../api/client';
@@ -16,8 +16,8 @@ const Dot = ({ colour }: { colour: string }) => <span aria-hidden className="siz
 
 /** The aisles of each temperature area, and how full they are once the building is open. */
 export function AreaList({ siteId }: { siteId: string }) {
-  const aisles = useAisles(siteId), places = usePlaces(siteId), select = useStore((s) => s.select);
-  const fill = places ? aisleFill(Object.values(places), aisles) : null;
+  const rows = useRows('aisle'), aisles = useAisles(siteId), places = usePlaces(siteId), select = useStore((s) => s.select);
+  const fill = useMemo(() => (places ? aisleFill(Object.values(places), Object.values(rows)) : null), [places, rows]);
   return (
     <ul>{AREAS.map((area) => {
       const mine = aisles.filter((a) => a.area === area), used = mine.reduce((n, a) => n + (fill?.get(a.letter)?.used ?? 0), 0), all = mine.reduce((n, a) => n + (fill?.get(a.letter)?.all ?? 0), 0);

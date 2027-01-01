@@ -123,7 +123,7 @@ test('a pallet moved by hand shows the same place in the rack, the panel, the hi
   await expect(page.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^Freezer/ })).toHaveAttribute('aria-pressed', 'true');
   const position = page.getByRole('gridcell').getByRole('button', { name: /^FE\d\d0[2-6]: (?!free|a pallet|occupied)/ }).first(), product = (await position.getAttribute('aria-label'))!.split(': ')[1]!;
   await position.click();
-  await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
+  await page.getByRole('region', { name: /^[DCF][A-J]\d{4} details$/ }).getByRole('button', { name: /^PAL-/ }).click();
   const panel = page.getByRole('region', { name: `${product} details` });
   await expect(panel.locator('h2 + p')).toHaveText(/^PAL-/);
   const palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
@@ -167,7 +167,7 @@ test('a manager sets up an aisle, but not against the stock in it', async ({ pag
   await page.getByRole('region', { name: 'Millbrook DC details' }).getByRole('button', { name: 'Aisle CC' }).click();
   const panel = page.getByRole('region', { name: 'Aisle CC details' });
   await panel.getByLabel('Rack levels').selectOption('1');
-  await expect(panel).toContainText('Empty the aisle first');
+  await expect(panel).toContainText('Move them first');
   await expect(panel.getByRole('button', { name: 'Apply change' })).toBeDisabled();
   await panel.getByRole('button', { name: 'Undo' }).click();
   await panel.getByLabel('Preferred products').selectOption('slow');
@@ -205,7 +205,7 @@ test('a damaged pallet is blocked, taken to quarantine and written off', async (
   await page.keyboard.press('i');
   await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle DA' }).click();
   await page.getByRole('gridcell').getByRole('button', { name: /^(?!.*(: free|on its way)).+$/ }).first().click();
-  await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
+  await page.getByRole('region', { name: /^[DCF][A-J]\d{4} details$/ }).getByRole('button', { name: /^PAL-/ }).click();
   const panel = page.getByRole('region', { name: / details$/ });
   await expect(panel.locator('h2 + p')).toHaveText(/^PAL-/);
   const palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
@@ -234,7 +234,7 @@ test('a viewer can look inside but not change anything there', async ({ page }) 
   await grid.getByRole('button').last().focus();
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('region', { name: /level 1 details/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: /^DA\d\d01 details$/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Count this position' })).toHaveCount(0);
   expect(await post(page, 'counts', { placeId: 'WH-01-DA0101' })).toBe(403);
   await page.keyboard.press('Escape');

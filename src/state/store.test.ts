@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LAYOUTS, type AlertDto, type ForkliftDto, type PlaceDto, type SiteDto, type SkuDto, type TaskDto, type VisitDto } from '@warehoused/contracts';
+import { DEFAULT_LAYOUTS, type AlertDto, type ForkliftDto, type PlaceDto, type ServerMessage, type SiteDto, type SkuDto, type TaskDto, type VisitDto } from '@warehoused/contracts';
 import { aisleFill, colourOf, legendOf } from './colours';
-import { applyUpsert, useStore } from './store';
+import { applyUpsert, flush, useStore } from './store';
 
 const visit = (over: Partial<VisitDto>) => ({ id: 'V', siteId: 'WH-01', truckId: 'T', state: 'queued', ...over }) as VisitDto;
 
@@ -19,6 +19,21 @@ describe('live store', () => {
   it('keys stock by site and product', () => {
     const e = applyUpsert(useStore.getState().entities, 'stock', { siteId: 'WH-01', skuId: 'S' } as never);
     expect(Object.keys(e.stock)).toEqual(['WH-01:S']);
+  });
+});
+
+describe('live changes', () => {
+  it('are applied together, and the last one for a thing wins', () => {
+    let drawn = 0;
+    const stop = useStore.subscribe(() => { drawn++; }), { apply } = useStore.getState();
+    for (const state of ['queued', 'assigned', 'docked'] as const) apply({ t: 'upsert', seq: 1, entity: 'visit', data: visit({ state }) } as ServerMessage);
+    apply({ t: 'upsert', seq: 4, entity: 'place', data: { id: 'WH-01-FA0101', siteId: 'WH-01', version: 2 } } as ServerMessage);
+    expect(drawn).toBe(0);
+    flush();
+    stop();
+    expect(drawn).toBe(1);
+    expect(useStore.getState().entities.visit.V!.state).toBe('docked');
+    expect(useStore.getState().interior!.places['WH-01-FA0101']!.version).toBe(2);
   });
 });
 
