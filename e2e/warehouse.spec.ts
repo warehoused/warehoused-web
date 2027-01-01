@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { dockedPose, parseDockId, siteLayout, toWorld, type AisleDto, type AuditDto, type CountDto, type DockDto, type MovementDto, type PalletDto, type PlaceDto, type ReceiptDto, type Snapshot, type VisitDto } from '@warehoused/contracts';
+import { dockedPose, dockHall, parseDockId, siteLayout, toWorld, type AisleDto, type AuditDto, type CountDto, type DockDto, type MovementDto, type PalletDto, type PlaceDto, type ReceiptDto, type Snapshot, type VisitDto } from '@warehoused/contracts';
 
 type Hook = { warehoused: { motion: { latest(id: string): { x: number; z: number } | null }; useStore: { getState(): { interior: { places: Record<string, PlaceDto> } | null; entities: { [K in keyof Snapshot['entities']]: Record<string, Snapshot['entities'][K][number]> } } } } };
 
@@ -22,20 +22,26 @@ async function signIn(page: Page, role: string) {
 const post = (page: Page, path: string, body: unknown) => page.evaluate(async ([p, b]) => (await fetch(`/api/v1/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: b })).status, [path, JSON.stringify(body)] as const);
 const entities = (page: Page) => page.evaluate(() => { const e = (window as unknown as Hook).warehoused.useStore.getState().entities; return { visits: Object.values(e.visit), docks: Object.values(e.dock) }; });
 
+/** A failed test must not leave the yard standing still for the next one. */
+test.afterEach(async ({ page }) => { await post(page, 'demo/speed', { paused: false, speed: 1 }).catch(() => undefined); });
+
 test('an operator reassigns a truck and every view agrees', async ({ page }) => {
   await signIn(page, 'admin');
   // Wait for a truck that can still be redirected, then freeze the yard around it.
-  let found: { visit: VisitDto; free: DockDto } | undefined;
-  await expect.poll(async () => {
-    const { visits, docks } = await entities(page);
-    for (const visit of visits.filter((v) => v.state === 'assigned')) {
-      const free = docks.find((d) => d.siteId === visit.siteId && d.status === 'available');
-      if (free) found = { visit, free };
-    }
-    return !!found;
-  }, { timeout: 60_000, intervals: [150] }).toBe(true);
-  expect(await post(page, 'demo/speed', { paused: true })).toBe(200);
-  const { visit } = found!;
+  let visit!: VisitDto;
+  // Its goods are in one area, so only the docks of that area will do.
+  const area = (dock: string) => { const { siteId, index } = parseDockId(dock); return dockHall(siteLayout(siteId), index).hall.code; };
+  const movable = (visits: VisitDto[], docks: DockDto[]) => visits.find((v) => v.state === 'assigned' && docks.some((d) => d.status === 'available' && area(d.id) === area(v.dockId!)));
+  await expect(async () => {
+    expect(await post(page, 'demo/speed', { paused: false })).toBe(200);
+    await expect.poll(async () => { const e = await entities(page); return !!movable(e.visits, e.docks); }, { timeout: 60_000, intervals: [150] }).toBe(true);
+    expect(await post(page, 'demo/speed', { paused: true })).toBe(200);
+    // On a slow computer the truck may have arrived in the meantime.
+    await page.waitForTimeout(2000);
+    const e = await entities(page), still = movable(e.visits, e.docks);
+    expect(still).toBeTruthy();
+    visit = still!;
+  }).toPass({ timeout: process.env.CI ? 200_000 : 60_000 });
 
   await page.keyboard.press('/');
   await page.keyboard.type(visit.truckId);
