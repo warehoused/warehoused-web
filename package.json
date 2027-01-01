@@ -1,6 +1,6 @@
 {
   "name": "@warehoused/web",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Warehoused: interactive 3D warehouse dashboard",
   "type": "module",
@@ -21,8 +21,8 @@
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@tanstack/react-query": "^5.108.9",
-    "@warehoused/contracts": "https://github.com/warehoused/warehoused-contracts/releases/download/v0.4.0/contracts.tgz",
-    "@warehoused/ui": "https://github.com/warehoused/warehoused-ui/releases/download/v0.4.0/ui.tgz",
+    "@warehoused/contracts": "https://github.com/warehoused/warehoused-contracts/releases/download/v0.5.0/contracts.tgz",
+    "@warehoused/ui": "https://github.com/warehoused/warehoused-ui/releases/download/v0.5.0/ui.tgz",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

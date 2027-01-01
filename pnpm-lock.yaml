@@ -21,11 +21,11 @@ importers:
         specifier: ^5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
       '@warehoused/contracts':
-        specifier: https://github.com/warehoused/warehoused-contracts/releases/download/v0.4.0/contracts.tgz
-        version: https://github.com/warehoused/warehoused-contracts/releases/download/v0.4.0/contracts.tgz
+        specifier: https://github.com/warehoused/warehoused-contracts/releases/download/v0.5.0/contracts.tgz
+        version: https://github.com/warehoused/warehoused-contracts/releases/download/v0.5.0/contracts.tgz
       '@warehoused/ui':
-        specifier: https://github.com/warehoused/warehoused-ui/releases/download/v0.4.0/ui.tgz
-        version: https://github.com/warehoused/warehoused-ui/releases/download/v0.4.0/ui.tgz(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0))(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
+        specifier: https://github.com/warehoused/warehoused-ui/releases/download/v0.5.0/ui.tgz
+        version: https://github.com/warehoused/warehoused-ui/releases/download/v0.5.0/ui.tgz(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0))(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
       lucide-react:
         specifier: ^1.96.0
         version: 1.96.0(@types/react@19.3.4)(react@19.3.1)
@@ -591,13 +591,13 @@ packages:
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
 
-  '@warehoused/contracts@https://github.com/warehoused/warehoused-contracts/releases/download/v0.4.0/contracts.tgz':
-    resolution: {tarball: https://github.com/warehoused/warehoused-contracts/releases/download/v0.4.0/contracts.tgz}
-    version: 0.4.0
+  '@warehoused/contracts@https://github.com/warehoused/warehoused-contracts/releases/download/v0.5.0/contracts.tgz':
+    resolution: {tarball: https://github.com/warehoused/warehoused-contracts/releases/download/v0.5.0/contracts.tgz}
+    version: 0.5.0
 
-  '@warehoused/ui@https://github.com/warehoused/warehoused-ui/releases/download/v0.4.0/ui.tgz':
-    resolution: {tarball: https://github.com/warehoused/warehoused-ui/releases/download/v0.4.0/ui.tgz}
-    version: 0.4.0
+  '@warehoused/ui@https://github.com/warehoused/warehoused-ui/releases/download/v0.5.0/ui.tgz':
+    resolution: {tarball: https://github.com/warehoused/warehoused-ui/releases/download/v0.5.0/ui.tgz}
+    version: 0.5.0
     peerDependencies:
       '@react-three/fiber': ^9.8.0
       lucide-react: ^1.96.0
@@ -1808,11 +1808,11 @@ snapshots:
 
   '@vitest/spy@5.1.2': {}
 
-  '@warehoused/contracts@https://github.com/warehoused/warehoused-contracts/releases/download/v0.4.0/contracts.tgz':
+  '@warehoused/contracts@https://github.com/warehoused/warehoused-contracts/releases/download/v0.5.0/contracts.tgz':
     dependencies:
       zod: 4.6.7
 
-  '@warehoused/ui@https://github.com/warehoused/warehoused-ui/releases/download/v0.4.0/ui.tgz(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0))(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)':
+  '@warehoused/ui@https://github.com/warehoused/warehoused-ui/releases/download/v0.5.0/ui.tgz(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0))(lucide-react@1.96.0(@types/react@19.3.4)(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)':
     dependencies:
       '@react-three/fiber': 9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.188.0)
       lucide-react: 1.96.0(@types/react@19.3.4)(react@19.3.1)
