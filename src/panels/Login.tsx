@@ -7,7 +7,7 @@ export interface DemoAccount { email: string; password: string; role: Role }
 
 const ROLES: Record<Role, { name: string; can: string }> = {
   viewer: { name: 'Viewer', can: 'Looks around every site, changes nothing' },
-  operator: { name: 'Operator', can: 'Directs trucks, forklifts and pallets at two sites' },
+  operator: { name: 'Operator', can: 'Directs trucks, staff and pallets' },
   manager: { name: 'Manager', can: 'Runs every site, sets up aisles, causes incidents' },
   admin: { name: 'Admin', can: 'Does all of that and reads the activity log' },
 };

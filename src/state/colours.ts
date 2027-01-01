@@ -47,7 +47,7 @@ export function aisleFill(places: PlaceDto[], aisles: AisleDto[]) {
   const n = new Map<string, [used: number, all: number]>(), levels = new Map(aisles.map((a) => [a.letter, a.levels]));
   for (const p of places) {
     if (p.kind !== 'rack') continue;
-    const letter = p.id[6]!, level = Number(p.id.at(-1));
+    const letter = p.id.slice(6, 8), level = Number(p.id.slice(-2));
     if (level > (levels.get(letter) ?? 9)) continue;
     const c = n.get(letter) ?? [0, 0];
     n.set(letter, [c[0] + (p.status === 'free' ? 0 : 1), c[1] + 1]);

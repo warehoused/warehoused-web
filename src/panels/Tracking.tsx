@@ -2,7 +2,7 @@ import { ChevronRight, ClipboardCheck, PackageCheck, PackageOpen, Truck, Warehou
 import type { ReceiptDto, ShipmentDto, VisitDto } from '@warehoused/contracts';
 import { Badge, Panel, Stepper, type Step } from '@warehoused/ui';
 import { Thumb } from '../scene/Thumbs';
-import { minutesLeft, receiptStatus, time, truckStatus } from '../state/format';
+import { minutesLeft, receiptStatus, time, truckStatus, townOrSite } from '../state/format';
 import { useClock, useTelemetry } from '../state/hooks';
 import { motion } from '../state/motion';
 import { useRows, useStore } from '../state/store';
@@ -75,7 +75,7 @@ export function Tracking() {
       </div>
       <button type="button" onClick={() => select({ type: 'truck', id: shipment.truckId })} className="flex w-56 shrink-0 items-center gap-2 rounded-lg bg-sunken p-2 text-left outline-none hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">
         <Thumb name={`truck:${shipment.carrier}`} size={56} />
-        <span className="min-w-0 flex-1"><span className="block text-[13px] font-bold">{shipment.id}</span><span className="block truncate text-xs text-ink-2">To {shipment.destination}</span>
+        <span className="min-w-0 flex-1"><span className="block text-[13px] font-bold">{shipment.id}</span><span className="block truncate text-xs text-ink-2">To {townOrSite(shipment.destination)}</span>
           <span className="my-1 block">{shipment.held ? <Badge tone="warn">On hold</Badge> : status && <Badge tone={status[1]}>{status[0]}</Badge>}</span>
           <span className="block truncate text-xs text-ink-2 tabular-nums">{shipment.truckId}{left && ` · ${left}`}</span></span>
         <ChevronRight size={15} className="text-ink-3" />

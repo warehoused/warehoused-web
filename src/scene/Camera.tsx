@@ -2,7 +2,7 @@ import { MapControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { MathUtils, Spherical, Vector3, type DirectionalLight } from 'three';
-import { aisleX, dockX, parseDockId, parsePlace, placePoint, RACK, siteLayout, toWorld } from '@warehoused/contracts';
+import { aisleX, dockX, parseDockId, parsePlace, placePoint, RACK, SITE_LAYOUTS, siteLayout, toWorld, YARD } from '@warehoused/contracts';
 import { motion } from '../state/motion';
 import { useStore, type Selection } from '../state/store';
 
@@ -12,32 +12,39 @@ const actions = new EventTarget();
 export const moveCamera = (action: CameraAction) => actions.dispatchEvent(new CustomEvent('move', { detail: action }));
 
 const AZIMUTH = MathUtils.degToRad(-36);
+/** The panels on the right cover about a quarter of the picture, so what is looked at moves to the left by this part of its half width. */
+const PANEL = 0.24;
 function siteView(id: string): View {
-  const s = siteLayout(id), c = toWorld(s, { x: 9, z: 9 });
-  return { target: new Vector3(c.x, 0, c.z), distance: 166, polar: 0.92, azimuth: AZIMUTH + (s.flipped ? Math.PI : 0) };
+  const s = siteLayout(id), c = toWorld(s, { x: PANEL * s.building.width * 0.5, z: -2 });
+  return { target: new Vector3(c.x, 0, c.z), distance: 90 + s.building.width * 1.2, polar: 0.86, azimuth: AZIMUTH * 0.62 + (s.flipped ? Math.PI : 0) };
 }
-const network: View = { target: new Vector3(62, 0, 22), distance: 720, polar: 0.62, azimuth: AZIMUTH * 0.6 };
+/** All sites together. With a single one, that one. */
+function networkView(): View {
+  if (SITE_LAYOUTS.length === 1) return siteView(SITE_LAYOUTS[0]!.id);
+  const xs = SITE_LAYOUTS.map((s) => s.center.x), zs = SITE_LAYOUTS.map((s) => s.center.z), mid = (v: number[]) => (Math.min(...v) + Math.max(...v)) / 2;
+  return { target: new Vector3(mid(xs), 0, mid(zs)), distance: 800, polar: 0.62, azimuth: AZIMUTH * 0.6 };
+}
 
 function hallView(id: string): View {
-  const s = siteLayout(id), c = toWorld(s, { x: 5, z: -21 });
-  return { target: new Vector3(c.x, 0, c.z), distance: 100 + s.building.width * 0.32, polar: 0.78, azimuth: AZIMUTH * 0.8 + (s.flipped ? Math.PI : 0) };
+  const s = siteLayout(id), h = s.halls.find((x) => x.code === useStore.getState().hall) ?? s.halls[0]!, c = toWorld(s, { x: h.x + PANEL * h.width * 0.5, z: YARD.dockWallZ - s.building.depth * 0.46 });
+  return { target: new Vector3(c.x, 0, c.z), distance: 78 + h.width * 1.1, polar: 0.66, azimuth: AZIMUTH * 0.5 + (s.flipped ? Math.PI : 0) };
 }
 /** Looks along the aisle, so the racks beside it do not hide what is in it. */
 function aisleView(siteId: string, letter: string, z: number, distance: number): View {
   const s = siteLayout(siteId), c = toWorld(s, { x: aisleX(s, letter), z });
-  return { target: new Vector3(c.x, 0, c.z), distance, polar: 0.62, azimuth: (s.flipped ? Math.PI : 0) - 0.12 };
+  return { target: new Vector3(c.x, 0, c.z), distance, polar: 0.52, azimuth: (s.flipped ? Math.PI : 0) - 0.12 };
 }
 function viewOf(selection: Selection | null, siteId: string | null): View | null {
   const inside = useStore.getState().inside, home = inside ? hallView : siteView;
-  if (!selection) return siteId ? home(siteId) : network;
+  if (!selection) return siteId ? home(siteId) : networkView();
   if (selection.type === 'site') return home(selection.id);
-  if (selection.type === 'aisle') { const [, n, letter] = selection.id.split('-'); return aisleView(`WH-${n}`, letter!, RACK.frontZ - 7, 74); }
+  if (selection.type === 'aisle') { const a = useStore.getState().entities.aisle[selection.id]; return a ? aisleView(a.siteId, a.letter, RACK.frontZ - 12, 84) : null; }
   if (selection.type === 'place') return placeView(selection.id);
   if (selection.type === 'count') { const at = useStore.getState().entities.count[selection.id]?.placeId; return at ? placeView(at) : null; }
   if (selection.type === 'receipt') return siteId ? home(siteId) : null;
   if (selection.type === 'truck' || selection.type === 'forklift') {
     const p = motion.latest(selection.id);
-    return p && !p.hidden ? { target: new Vector3(p.x, 0, p.z), distance: selection.type === 'truck' ? 78 : 62, polar: 0.95, azimuth: null } : null;
+    return p && !p.hidden ? { target: new Vector3(p.x, 0, p.z), distance: selection.type === 'truck' ? 78 : 54, polar: 0.95, azimuth: null } : null;
   }
   if (selection.type === 'dock') {
     const { siteId: sid, index } = parseDockId(selection.id), s = siteLayout(sid), c = toWorld(s, { x: dockX(s, index), z: 8 });
@@ -77,7 +84,7 @@ export function CameraRig() {
     const onMove = (e: Event) => {
       const c = controls.current, action = (e as CustomEvent<CameraAction>).detail;
       if (!c) return;
-      if (action === 'home') { const { siteId } = useStore.getState(); const view = viewOf(null, siteId)!; goal.current = { ...view, target: view.target.clone() }; useStore.setState({ follow: false }); return; }
+      if (action === 'home') { const { siteId } = useStore.getState(); const view = viewOf(siteId ? { type: 'site', id: siteId } : null, siteId)!; goal.current = { ...view, target: view.target.clone() }; useStore.setState({ follow: false }); return; }
       const from = goal.current ?? { target: c.target.clone(), distance: c.getDistance(), polar: c.getPolarAngle(), azimuth: c.getAzimuthalAngle() };
       goal.current = {
         ...from, azimuth: (from.azimuth ?? c.getAzimuthalAngle()) + (action === 'left' ? -Math.PI / 6 : action === 'right' ? Math.PI / 6 : 0),

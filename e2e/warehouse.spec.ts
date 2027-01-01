@@ -42,10 +42,10 @@ test('an operator reassigns a truck and every view agrees', async ({ page }) => 
   await page.getByRole('option', { name: visit.truckId }).first().click();
   const panel = page.getByRole('region', { name: `${visit.truckId} details` });
   await expect(panel).toBeVisible();
-  const option = panel.getByRole('listitem').first(), bay = (await option.locator('p').first().innerText()).match(/Bay \d/)![0];
+  const option = panel.getByRole('listitem').first(), bay = (await option.locator('p').first().innerText()).match(/Dock \d+/)![0];
   await option.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText(`${visit.truckId} is going to ${bay}`)).toBeVisible();
-  await expect(panel.getByRole('button', { name: `${bay}, ${visit.siteId}` })).toBeVisible();
+  await expect(panel.getByRole('button', { name: bay, exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /Trucks/ }).click();
   await expect(page.getByRole('tabpanel').getByRole('button', { name: new RegExp(visit.truckId) })).toContainText(bay);
 
@@ -62,12 +62,12 @@ test('an operator reassigns a truck and every view agrees', async ({ page }) => 
 
 test('a viewer sees everything but can change nothing', async ({ page }) => {
   await signIn(page, 'viewer');
-  await page.getByRole('tab', { name: /Forklifts/ }).click();
+  await page.getByRole('tab', { name: /Dock workers/ }).click();
   await page.getByRole('tabpanel').getByRole('button').first().click();
-  await expect(page.getByRole('region', { name: /FL-10 details/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Recall to park' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: /DJ-01 details/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Recall to base' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Demo controls' })).toHaveCount(0);
-  expect(await post(page, 'forklifts/FL-10/recall', { expectedVersion: 1 })).toBe(403);
+  expect(await post(page, 'forklifts/DJ-01/recall', { expectedVersion: 1 })).toBe(403);
   expect(await post(page, 'demo/reset', {})).toBe(403);
 });
 
@@ -85,8 +85,8 @@ test('an incident raises an alert and can be marked as seen', async ({ page }) =
   await signIn(page, 'manager');
   await page.getByRole('button', { name: 'Demo controls' }).click();
   await page.getByRole('button', { name: 'Break down a forklift' }).click();
-  await expect(page.getByText(/Incident started on FL-/)).toBeVisible();
-  await expect(page.getByRole('region', { name: /FL-\d+ details/ })).toContainText('Broken down');
+  await expect(page.getByText(/Incident started on [A-Z]{2}-/)).toBeVisible();
+  await expect(page.getByRole('region', { name: /^[A-Z]{2}-\d+ details/ })).toContainText('Broken down');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Alerts/ }).click();
   await expect(page.getByText(/has broken down/)).toBeVisible();
@@ -104,7 +104,7 @@ test('a visitor can enter with an account from the sign-in page', async ({ page 
 
 test('signing out ends the session', async ({ page }) => {
   await signIn(page, 'operator');
-  await expect(page.getByRole('button', { name: 'Switch site' })).toContainText('WH-01');
+  await expect(page.getByRole('button', { name: 'Switch site' })).toContainText('Millbrook DC');
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Password')).toBeVisible();
@@ -112,32 +112,31 @@ test('signing out ends the session', async ({ page }) => {
 });
 
 const fetched = <T,>(page: Page, path: string) => page.evaluate(async (p) => (await fetch(`/api/v1/${p}`)).json(), path) as Promise<T>;
-const ranks = ['WH-01', 'WH-02', 'WH-03', 'WH-04', 'WH-05'];
 
 test('a pallet moved by hand shows the same place in the rack, the panel, the history and the 3D view', async ({ page }) => {
   test.setTimeout(process.env.CI ? 600_000 : 150_000);
   await signIn(page, 'manager');
-  await page.keyboard.press('2');
   await page.keyboard.press('i');
   await expect(page.getByRole('region', { name: 'Rack colours' })).not.toContainText('Loading');
-  await page.getByRole('region', { name: 'Millbrook DC details' }).getByRole('button', { name: 'Aisle H' }).click();
-  // Frozen peas are stored in the frozen aisles only.
-  const position = page.getByRole('gridcell').getByRole('button', { name: /Frozen Peas/ }).first();
+  // An aisle in another area opens that area.
+  await page.getByRole('region', { name: 'Millbrook DC details' }).getByRole('button', { name: 'Aisle FE' }).click();
+  await expect(page.getByRole('region', { name: 'Areas' }).getByRole('button', { name: /^Freezer/ })).toHaveAttribute('aria-pressed', 'true');
+  const position = page.getByRole('gridcell').getByRole('button', { name: /^FE\d\d0[2-6]: (?!free|a pallet|occupied)/ }).first(), product = (await position.getAttribute('aria-label'))!.split(': ')[1]!;
   await position.click();
   await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
-  const panel = page.getByRole('region', { name: 'Frozen Peas 10 kg details' });
+  const panel = page.getByRole('region', { name: `${product} details` });
   await expect(panel.locator('h2 + p')).toHaveText(/^PAL-/);
   const palletId = (await panel.locator('h2 + p').innerText()).split(' ')[0]!;
   await panel.getByRole('button', { name: 'Choose another position' }).click();
   const option = panel.getByRole('listitem').filter({ hasText: 'Recommended' });
-  await expect(option).toContainText('Frozen area');
+  await expect(option).toContainText('Freezer');
   const target = (await option.locator('p').first().innerText()).replace('Recommended', '').trim();
   // The message is only there for a few seconds, so the wait starts before the click.
   await Promise.all([expect(page.getByText(`${palletId} goes to ${target}`)).toBeVisible(), option.getByRole('button', { name: 'Use' }).click()]);
   await post(page, 'demo/speed', { speed: 10 });
   await expect(panel.getByRole('button', { name: target })).toBeVisible({ timeout: 90_000 });
   await post(page, 'demo/speed', { speed: 1 });
-  const pallet = await fetched<PalletDto>(page, `pallets/${palletId}`), history = await fetched<MovementDto[]>(page, `movements?siteId=WH-02&palletId=${palletId}`);
+  const pallet = await fetched<PalletDto>(page, `pallets/${palletId}`), history = await fetched<MovementDto[]>(page, `movements?siteId=WH-01&palletId=${palletId}`);
   expect(pallet.status).toBe('stored');
   expect(history[0]).toMatchObject({ kind: 'putaway', to: pallet.placeId });
   await expect.poll(() => page.evaluate((id) => (window as unknown as Hook).warehoused.useStore.getState().interior?.places[id]?.palletId, pallet.placeId!)).toBe(palletId);
@@ -151,7 +150,6 @@ test('a delivery is received, and its differences wait for a decision', async ({
   let receipt: ReceiptDto | undefined;
   await expect.poll(async () => { receipt = (await fetched<ReceiptDto[]>(page, 'receipts')).find((r) => r.lines.some((l) => l.issue && l.issue !== 'damaged' && !l.resolution)); return !!receipt; }, { timeout: process.env.CI ? 330_000 : 190_000, intervals: [1000] }).toBe(true);
   await post(page, 'demo/speed', { speed: 1 });
-  await page.keyboard.press(String(ranks.indexOf(receipt!.siteId) + 1));
   await page.keyboard.press('i');
   await page.getByRole('tabpanel').getByRole('button', { name: new RegExp(receipt!.id) }).click();
   const panel = page.getByRole('region', { name: `${receipt!.id} details` }), accept = panel.getByRole('button', { name: /^Accept count/ }).first();
@@ -165,24 +163,22 @@ test('a delivery is received, and its differences wait for a decision', async ({
 
 test('a manager sets up an aisle, but not against the stock in it', async ({ page }) => {
   await signIn(page, 'manager');
-  await page.keyboard.press('3');
   await page.keyboard.press('i');
-  await page.getByRole('region', { name: 'Frostvale Cold Store details' }).getByRole('button', { name: 'Aisle C' }).click();
-  const panel = page.getByRole('region', { name: 'Aisle C details' });
-  await panel.getByLabel('Temperature area').selectOption('frozen');
+  await page.getByRole('region', { name: 'Millbrook DC details' }).getByRole('button', { name: 'Aisle CC' }).click();
+  const panel = page.getByRole('region', { name: 'Aisle CC details' });
+  await panel.getByLabel('Rack levels').selectOption('1');
   await expect(panel).toContainText('Empty the aisle first');
   await expect(panel.getByRole('button', { name: 'Apply change' })).toBeDisabled();
   await panel.getByRole('button', { name: 'Undo' }).click();
   await panel.getByLabel('Preferred products').selectOption('slow');
   await panel.getByRole('button', { name: 'Apply change' }).click();
-  await expect(page.getByText('Aisle C was changed')).toBeVisible();
-  expect((await fetched<AisleDto[]>(page, 'aisles')).find((a) => a.id === 'WH-03-C')?.speed).toBe('slow');
+  await expect(page.getByText('Aisle CC was changed')).toBeVisible();
+  expect((await fetched<AisleDto[]>(page, 'aisles')).find((a) => a.id === 'WH-01-CC')?.speed).toBe('slow');
 });
 
 test('a count finds missing goods, and a manager corrects the stock', async ({ page }) => {
   test.setTimeout(process.env.CI ? 420_000 : 150_000);
   await signIn(page, 'manager');
-  await page.keyboard.press('1');
   await page.getByRole('button', { name: 'Demo controls' }).click();
   await page.getByRole('button', { name: 'Miscount a position' }).click();
   const panel = page.getByRole('region', { name: /^CNT-\d+ details/ });
@@ -206,9 +202,8 @@ test('a count finds missing goods, and a manager corrects the stock', async ({ p
 test('a damaged pallet is blocked, taken to quarantine and written off', async ({ page }) => {
   test.setTimeout(process.env.CI ? 420_000 : 150_000);
   await signIn(page, 'manager');
-  await page.keyboard.press('4');
   await page.keyboard.press('i');
-  await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle A' }).click();
+  await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle DA' }).click();
   await page.getByRole('gridcell').getByRole('button', { name: /^(?!.*(: free|on its way)).+$/ }).first().click();
   await page.getByRole('region', { name: /, level \d details/ }).getByRole('button', { name: /^PAL-/ }).click();
   const panel = page.getByRole('region', { name: / details$/ });
@@ -225,13 +220,13 @@ test('a damaged pallet is blocked, taken to quarantine and written off', async (
   await panel.getByRole('button', { name: 'Write off' }).click();
   await expect(page.getByText(`${palletId} was written off`)).toBeVisible();
   expect((await fetched<PalletDto>(page, `pallets/${palletId}`)).status).toBe('written_off');
-  expect((await fetched<MovementDto[]>(page, `movements?siteId=WH-04&palletId=${palletId}`)).slice(0, 3).map((m) => m.kind)).toEqual(['write_off', 'quarantine', 'block']);
+  expect((await fetched<MovementDto[]>(page, `movements?siteId=WH-01&palletId=${palletId}`)).slice(0, 3).map((m) => m.kind)).toEqual(['write_off', 'quarantine', 'block']);
 });
 
 test('a viewer can look inside but not change anything there', async ({ page }) => {
   await signIn(page, 'viewer');
   await page.getByRole('button', { name: 'Look inside', exact: true }).click();
-  await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle A' }).click();
+  await page.getByRole('region', { name: / details$/ }).getByRole('button', { name: 'Aisle DA' }).click();
   const grid = page.getByRole('grid');
   await expect(grid).toBeVisible();
   await expect(page.getByLabel('Rack levels')).toHaveCount(0);
@@ -241,7 +236,7 @@ test('a viewer can look inside but not change anything there', async ({ page }) 
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: /level 1 details/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Count this position' })).toHaveCount(0);
-  expect(await post(page, 'counts', { placeId: 'WH-01-A01-1' })).toBe(403);
+  expect(await post(page, 'counts', { placeId: 'WH-01-DA0101' })).toBe(403);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('region', { name: 'Rack colours' })).toHaveCount(0);

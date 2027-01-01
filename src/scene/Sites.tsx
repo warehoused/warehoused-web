@@ -2,7 +2,7 @@ import { Html } from '@react-three/drei';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { useMemo, useRef, useState } from 'react';
 import type { Mesh } from 'three';
-import { dockId, dockX, parsePlace, SITE_LAYOUTS, YARD, type PalletDto, type SiteLayout } from '@warehoused/contracts';
+import { dockId, docksOf, dockX, parsePlace, SITE_LAYOUTS, siteLayout, YARD, yardSlot, type PalletDto, type SiteLayout } from '@warehoused/contracts';
 import { paint, Pallet, pinGeometry, Warehouse } from '@warehoused/ui/models';
 import { palletStatus } from '../state/format';
 import { useRows, useStore } from '../state/store';
@@ -17,7 +17,7 @@ function Pin() {
   return <mesh ref={ref} geometry={pinGeometry()} material={paint} castShadow />;
 }
 function YardPallet({ pallet, slot, low }: { pallet: PalletDto; slot: number; low: boolean }) {
-  const q = YARD.palletSlots[slot]!, [hover, setHover] = useState(false);
+  const q = yardSlot(siteLayout(pallet.siteId!), slot), [hover, setHover] = useState(false);
   const select = useStore((s) => s.select), selected = useStore((s) => s.selection?.type === 'pallet' && s.selection.id === pallet.id);
   return (
     <group position={[q.x, 0.1, q.z]} onClick={(e) => pick(e, () => select({ type: 'pallet', id: pallet.id }))}
@@ -31,7 +31,7 @@ function YardPallet({ pallet, slot, low }: { pallet: PalletDto; slot: number; lo
 }
 
 function Site({ layout }: { layout: SiteLayout }) {
-  const { id, center, flipped, docks: count, building, kind } = layout;
+  const { id, center, flipped, building } = layout, count = docksOf(layout);
   const docks = useRows('dock'), pallets = useRows('pallet'), stock = useRows('stock'), tasks = useRows('task');
   const inside = useStore((s) => s.inside && s.siteId === id), moves = useMoves(id);
   const site = useStore((s) => s.sites.find((x) => x.id === id));
@@ -50,7 +50,7 @@ function Site({ layout }: { layout: SiteLayout }) {
   return (
     <group position={[center.x, 0, center.z]} rotation-y={flipped ? Math.PI : 0}>
       <group onClick={(e) => { if (!inside) pick(e, () => openSite(id)); }}>
-        <Warehouse kind={kind} width={building.width} depth={building.depth} height={building.height} wallZ={YARD.dockWallZ} doors={doors} inside={inside} open={doors.map((_, i) => ['reserved', 'occupied'].includes(docks[dockId(id, i)]?.status ?? '') || passing.has(i))} />
+        <Warehouse kind={site?.kind ?? 'distribution'} width={building.width} depth={building.depth} height={building.height} wallZ={YARD.dockWallZ} doors={doors} inside={inside} open={doors.map((_, i) => ['reserved', 'occupied'].includes(docks[dockId(id, i)]?.status ?? '') || passing.has(i))} />
       </group>
       {doors.map((x, i) => {
         const dock = docks[dockId(id, i)];

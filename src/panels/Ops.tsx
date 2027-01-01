@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { placeName, type CountDto, type PalletDto } from '@warehoused/contracts';
+import { dockHall, placeName, siteLayout, type CountDto, type PalletDto } from '@warehoused/contracts';
 import { Badge, Button, ListRow, Panel, Progress, Tabs } from '@warehoused/ui';
-import { bay, countOutcome, countStatus, dockStatus, equipmentName, forkliftStatus, minutesLeft, receiptStatus, taskText, truckStatus } from '../state/format';
+import { countOutcome, countStatus, dockName, dockStatus, equipmentName, forkliftStatus, hallName, minutesLeft, onFoot, receiptStatus, taskText, truckStatus, withSite } from '../state/format';
 import { useCan, useClock, useCommand, useTelemetry } from '../state/hooks';
 import { api, post } from '../api/client';
 import { useRows, useStore, type OpsTab } from '../state/store';
@@ -11,13 +11,13 @@ const RECEIPT_ORDER: ReceiptDto['status'][] = ['closed', 'checking', 'putaway', 
 
 function ForkliftRow({ f, task }: { f: ForkliftDto; task?: TaskDto }) {
   const live = useTelemetry(f.id), select = useStore((s) => s.select), selected = useStore((s) => s.selection?.id === f.id), b = live?.b ?? 0;
-  const text = task ? (task.truckId ? `${task.truckId} · ${bay(task.dockId)}` : taskText(task)) : f.status === 'idle' ? 'Waiting for work' : f.status === 'charging' ? 'At its charger' : f.status === 'fault' ? 'Being repaired' : 'Back at the park';
-  return <ListRow title={f.id} subtitle={f.kind === 'forklift' ? f.siteId : equipmentName[f.kind]} body={text} selected={selected} onClick={() => select({ type: 'forklift', id: f.id })} badge={<Badge tone={forkliftStatus[f.status][1]}>{forkliftStatus[f.status][0]}</Badge>}
-    trailing={f.kind === 'checker' ? null : <><Progress label={`${f.id} battery`} value={b} tone={b < 20 ? 'bad' : b < 40 ? 'warn' : 'good'} className="mb-0.5" />{Math.round(b)}%</>} />;
+  const text = task ? (task.truckId ? `${task.truckId} · ${dockName(task.dockId)}` : taskText(task)) : f.status === 'idle' ? 'Waiting for work' : f.status === 'charging' ? 'Charging' : f.status === 'fault' ? 'Being repaired' : 'Back at the base';
+  return <ListRow title={f.id} subtitle={withSite(`${equipmentName[f.kind]}, ${hallName(f.siteId, f.hall).toLowerCase()}`, f.siteId)} body={text} selected={selected} onClick={() => select({ type: 'forklift', id: f.id })} badge={<Badge tone={forkliftStatus[f.status][1]}>{forkliftStatus[f.status][0]}</Badge>}
+    trailing={onFoot(f.kind) ? null : <><Progress label={`${f.id} battery`} value={b} tone={b < 20 ? 'bad' : b < 40 ? 'warn' : 'good'} className="mb-0.5" />{Math.round(b)}%</>} />;
 }
 function TruckRow({ t, visit }: { t: TruckDto; visit?: VisitDto }) {
   const live = useTelemetry(t.id), clock = useClock(), select = useStore((s) => s.select), selected = useStore((s) => s.selection?.id === t.id);
-  const text = visit?.dockId ? `${t.siteId} · ${bay(visit.dockId)}` : visit ? 'Waiting for a bay' : `To ${t.siteId}`;
+  const text = visit?.dockId ? withSite(dockName(visit.dockId), t.siteId) : visit ? 'Waiting for a dock' : t.siteId ? `To ${useStore.getState().sites.find((x) => x.id === t.siteId)?.name ?? t.siteId}` : '';
   return <ListRow title={t.id} subtitle={t.carrier} body={text} selected={selected} onClick={() => select({ type: 'truck', id: t.id })} badge={<Badge tone={truckStatus[t.status][1]}>{truckStatus[t.status][0]}</Badge>}
     trailing={visit?.state === 'docked' ? <><Progress label={`${t.id} pallets`} value={visit.done} max={visit.total} tone="good" className="mb-0.5" />{visit.done}/{visit.total}</> : minutesLeft(live?.eta, clock)?.replace('under a minute', '< 1 min')} />;
 }
@@ -64,9 +64,9 @@ function StockControl({ counts, held }: { counts: CountDto[]; held: PalletDto[] 
 }
 
 export function Ops() {
-  const { siteId, tab, select, selection, inside } = useStore();
+  const { siteId, tab, select, selection, inside, hall } = useStore();
   const here = <T extends { siteId: string | null }>(rows: Record<string, T>) => Object.values(rows).filter((r) => r.siteId && (!siteId || r.siteId === siteId));
-  const docks = here(useRows('dock')).sort((a, b) => a.id.localeCompare(b.id)), all = here(useRows('forklift')).sort((a, b) => a.id.localeCompare(b.id)), forklifts = all.filter((f) => f.kind === 'forklift');
+  const docks = here(useRows('dock')).sort((a, b) => a.siteId.localeCompare(b.siteId) || a.index - b.index), all = here(useRows('forklift')).sort((a, b) => a.id.localeCompare(b.id)), crew = all.filter((f) => f.kind === 'dock');
   const receipts = here(useRows('receipt')).sort((a, b) => RECEIPT_ORDER.indexOf(a.status) - RECEIPT_ORDER.indexOf(b.status) || a.id.localeCompare(b.id));
   const counts = here(useRows('count')).sort((a, b) => a.openedAt.localeCompare(b.openedAt)), held = here(useRows('pallet')).filter((p) => p.status === 'blocked' || p.status === 'quarantine').sort((a, b) => b.status.localeCompare(a.status) || a.id.localeCompare(b.id));
   const decisions = counts.filter((c) => c.status === 'review').length + held.filter((p) => p.status === 'quarantine').length;
@@ -78,20 +78,20 @@ export function Ops() {
         { id: 'receiving', label: 'Receiving', count: String(receipts.length) },
         { id: 'tasks', label: 'Tasks', count: String(work.length) },
         { id: 'control', label: 'Stock control', count: String(decisions) },
-        { id: 'equipment', label: 'Equipment', count: String(all.filter((f) => f.status === 'working').length) },
+        { id: 'equipment', label: 'Staff', count: String(all.filter((f) => f.status === 'working').length) },
       ] : [
         { id: 'docks', label: 'Docks', count: `${docks.filter((d) => d.status === 'occupied').length}/${docks.length}` },
-        { id: 'forklifts', label: 'Forklifts', count: `${forklifts.filter((f) => f.status === 'working').length}/${forklifts.length}` },
+        { id: 'crew', label: 'Dock workers', count: `${crew.filter((f) => f.status === 'working').length}/${crew.length}` },
         { id: 'trucks', label: 'Trucks', count: String(trucks.length) },
       ]) as { id: OpsTab; label: string; count: string }[]} />
       <div role="tabpanel" aria-label={tab} className="-mx-1 mt-1.5 min-h-0 flex-1 overflow-y-auto px-1">
         {tab === 'docks' && docks.map((d) => {
           const v = visits.find((x) => x.dockId === d.id && x.state !== 'departed' && x.truckId === d.truckId);
-          return <ListRow key={d.id} title={d.name} subtitle={d.siteId} selected={selection?.id === d.id} body={d.truckId ?? (d.status === 'blocked' ? 'Closed for now' : 'No truck assigned')} badge={<Badge tone={dockStatus[d.status][1]}>{dockStatus[d.status][0]}</Badge>}
+          return <ListRow key={d.id} title={d.name} subtitle={withSite(hallName(d.siteId, dockHall(siteLayout(d.siteId), d.index).hall.code), d.siteId)} selected={selection?.id === d.id} body={d.truckId ?? (d.status === 'blocked' ? 'Closed for now' : 'No truck assigned')} badge={<Badge tone={dockStatus[d.status][1]}>{dockStatus[d.status][0]}</Badge>}
             trailing={v && v.state === 'docked' ? <><Progress label={`${d.name} pallets`} value={v.done} max={v.total} tone="good" className="mb-0.5" />{v.done}/{v.total}</> : null} onClick={() => select({ type: 'dock', id: d.id })} />;
         })}
-        {tab === 'forklifts' && forklifts.map((f) => <ForkliftRow key={f.id} f={f} task={f.taskId ? tasks[f.taskId] : undefined} />)}
-        {tab === 'equipment' && all.map((f) => <ForkliftRow key={f.id} f={f} task={f.taskId ? tasks[f.taskId] : undefined} />)}
+        {tab === 'crew' && crew.map((f) => <ForkliftRow key={f.id} f={f} task={f.taskId ? tasks[f.taskId] : undefined} />)}
+        {tab === 'equipment' && [...all].sort((a, b) => Number(b.hall === hall) - Number(a.hall === hall)).map((f) => <ForkliftRow key={f.id} f={f} task={f.taskId ? tasks[f.taskId] : undefined} />)}
         {tab === 'receiving' && receipts.map((r) => <ReceiptRow key={r.id} r={r} />)}
         {tab === 'receiving' && !receipts.length && <p className="p-3 text-sm text-ink-2">No deliveries are expected right now.</p>}
         {tab === 'control' && <StockControl counts={counts} held={held} />}

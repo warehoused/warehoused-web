@@ -6,12 +6,12 @@ import { api } from '../api/client';
 import { dateTime, whereName } from '../state/format';
 
 const label = (action: string) => ({
-  'truck.assign_dock': 'Sent truck to bay', 'forklift.dispatch': 'Dispatched forklift', 'forklift.recall': 'Recalled forklift', 'pallet.move': 'Moved pallet', 'shipment.hold': 'Held shipment', 'shipment.release': 'Released shipment',
-  'alert.ack': 'Marked alert as seen', 'demo.speed': 'Changed demo speed', 'demo.reset': 'Restored demo data', 'demo.dock_blocked': 'Blocked a bay', 'demo.forklift_fault': 'Broke down a forklift', 'demo.truck_delay': 'Delayed a truck',
+  'truck.assign_dock': 'Sent truck to dock', 'forklift.dispatch': 'Sent a dock worker', 'forklift.recall': 'Recalled a worker', 'pallet.move': 'Moved pallet', 'shipment.hold': 'Held shipment', 'shipment.release': 'Released shipment',
+  'alert.ack': 'Marked alert as seen', 'demo.speed': 'Changed demo speed', 'demo.reset': 'Restored demo data', 'demo.dock_blocked': 'Blocked a dock', 'demo.forklift_fault': 'Broke down a forklift', 'demo.truck_delay': 'Delayed a truck',
   'pallet.putaway': 'Chose a position', 'receipt.accept': 'Accepted a difference', 'receipt.release': 'Released from quarantine', 'receipt.return': 'Returned a damaged pallet', 'aisle.configure': 'Changed an aisle', 'task.expedite': 'Moved a task to the front',
   'device_key.create': 'Created device key', 'device_key.revoke': 'Revoked device key',
 })[action] ?? action;
-const detail = (a: AuditDto) => { const { dockId, to, speed, paused, title, placeId, palletId, area, levels, status } = a.detail as Record<string, unknown>; if (a.action === 'aisle.configure') return `${String(area)}, ${String(speed)}-moving, ${String(levels)} levels, ${String(status)}`; if (placeId) return whereName(String(placeId)); if (palletId) return String(palletId); return dockId ? String(dockId) : to !== undefined ? (to === 'storage' ? 'to storage' : `to slot S${Number(to) + 1}`) : speed ? `${speed}×` : paused !== undefined ? (paused ? 'paused' : 'running') : title ? String(title) : ''; };
+const detail = (a: AuditDto) => { const { dockId, to, speed, paused, title, placeId, palletId, area, levels, status } = a.detail as Record<string, unknown>; if (a.action === 'aisle.configure') return `${String(area)}, ${String(speed)}-moving, ${String(levels)} levels, ${String(status)}`; if (placeId) return whereName(String(placeId)); if (palletId) return String(palletId); return dockId ? String(dockId) : to !== undefined ? (to === 'storage' ? 'to storage' : `to slot Y-${String(Number(to) + 1).padStart(2, '0')}`) : speed ? `${speed}×` : paused !== undefined ? (paused ? 'paused' : 'running') : title ? String(title) : ''; };
 
 export function Audit({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);

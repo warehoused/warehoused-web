@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AlertDto, PlaceDto, SkuDto, TaskDto, VisitDto } from '@warehoused/contracts';
-import { colourOf, legendOf } from './colours';
+import { DEFAULT_LAYOUTS, type AlertDto, type ForkliftDto, type PlaceDto, type SiteDto, type SkuDto, type TaskDto, type VisitDto } from '@warehoused/contracts';
+import { aisleFill, colourOf, legendOf } from './colours';
 import { applyUpsert, useStore } from './store';
 
 const visit = (over: Partial<VisitDto>) => ({ id: 'V', siteId: 'WH-01', truckId: 'T', state: 'queued', ...over }) as VisitDto;
@@ -19,6 +19,34 @@ describe('live store', () => {
   it('keys stock by site and product', () => {
     const e = applyUpsert(useStore.getState().entities, 'stock', { siteId: 'WH-01', skuId: 'S' } as never);
     expect(Object.keys(e.stock)).toEqual(['WH-01:S']);
+  });
+});
+
+describe('areas of the building', () => {
+  const site = { id: 'WH-01', name: 'Millbrook DC', layout: DEFAULT_LAYOUTS[0], layoutVersion: 1 } as SiteDto;
+  const open = () => useStore.setState({ sites: [site], siteId: 'WH-01', inside: false, hall: null, selection: null, entities: { ...useStore.getState().entities, forklift: { 'RT-04': { id: 'RT-04', siteId: 'WH-01', hall: 'C', kind: 'reach' } as ForkliftDto } } });
+  it('open on the first one, and follow what is selected', () => {
+    open();
+    const s = useStore.getState();
+    s.setInside(true);
+    expect(useStore.getState()).toMatchObject({ inside: true, hall: 'D' });
+    s.select({ type: 'place', id: 'WH-01-FL0106' });
+    expect(useStore.getState().hall).toBe('F');
+    s.select({ type: 'forklift', id: 'RT-04' });
+    expect(useStore.getState().hall).toBe('C');
+    s.select({ type: 'site', id: 'WH-01' });
+    expect(useStore.getState().hall).toBe('C');
+  });
+  it('are opened from the yard by selecting something inside them', () => {
+    open();
+    useStore.getState().select({ type: 'place', id: 'WH-01-CA0102' });
+    expect(useStore.getState()).toMatchObject({ inside: true, hall: 'C' });
+    useStore.getState().select({ type: 'dock', id: 'WH-01-D9' });
+    expect(useStore.getState()).toMatchObject({ inside: false, hall: 'F' });
+  });
+  it('name their aisles with two letters', () => {
+    const place = (id: string, status: string) => ({ id, kind: 'rack', status }) as PlaceDto, fill = aisleFill([place('WH-01-FA0101', 'occupied'), place('WH-01-FA0102', 'free'), place('WH-01-FB0101', 'free')], []);
+    expect([...fill]).toEqual([['FA', { used: 1, all: 2, pct: 50 }], ['FB', { used: 0, all: 1, pct: 0 }]]);
   });
 });
 

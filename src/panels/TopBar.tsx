@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, History, LogOut, Network, Pause, Play, Search } from 'lucide-react';
+import { Bell, ChevronDown, History, LogOut, Network, Pause, Play, Search, Warehouse } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { SearchHit } from '@warehoused/contracts';
@@ -68,7 +68,7 @@ function GlobalSearch() {
               <span className="min-w-0"><span className="block truncate text-sm font-semibold">{h.title}</span><span className="block truncate text-xs text-ink-2">{h.subtitle}</span></span><Badge>{{ place: 'position', receipt: 'delivery' }[h.type as string] ?? h.type}</Badge>
             </button>
           ))}
-          {!data.length && <p className="px-2.5 py-3 text-sm text-ink-2">{error ? error.message : isFetching ? 'Searching…' : `Nothing matches “${q}”. Try a number such as TRK-2101, or a position such as A05.`}</p>}
+          {!data.length && <p className="px-2.5 py-3 text-sm text-ink-2">{error ? error.message : isFetching ? 'Searching…' : `Nothing matches “${q}”. Try a number such as TRK-2101, or a position such as FL0106.`}</p>}
         </Panel>
       )}
     </div>
@@ -86,7 +86,7 @@ function SiteSwitcher() {
   return (
     <Popover label="Switch site" width="w-80" className="rounded-lg" trigger={(open) => (
       <span className="flex h-10 items-center gap-2.5 rounded-lg border border-line bg-surface pr-2 pl-1.5 text-left hover:bg-sunken">
-        <span className="rounded-md bg-brand px-1.5 py-1.5 text-[11px] font-bold text-white">{site?.id ?? 'ALL'}</span>
+        {sites.length > 1 ? <span className="rounded-md bg-brand px-1.5 py-1.5 text-[11px] font-bold text-white">{site?.id ?? 'ALL'}</span> : <Warehouse size={18} className="ml-1 text-brand" />}
         <span className="hidden w-36 min-w-0 md:block"><span className="block truncate text-[13px] leading-4 font-bold">{site?.name ?? 'Network overview'}</span><span className="block truncate text-[11px] text-ink-2">{site ? `${facts(site.id).full}% full · ${facts(site.id).docked}` : `${sites.length} sites`}</span></span>
         <ChevronDown size={15} className={cx('text-ink-2 transition-transform', open && 'rotate-180')} />
       </span>
@@ -115,7 +115,7 @@ function SiteSwitcher() {
   );
 }
 
-const incidents: { kind: string; label: string; inside?: true }[] = [{ kind: 'dock_blocked', label: 'Block a bay' }, { kind: 'forklift_fault', label: 'Break down a forklift' }, { kind: 'truck_delay', label: 'Delay a truck' },
+const incidents: { kind: string; label: string; inside?: true }[] = [{ kind: 'dock_blocked', label: 'Block a dock' }, { kind: 'forklift_fault', label: 'Break down a forklift' }, { kind: 'truck_delay', label: 'Delay a truck' },
   { kind: 'pallet_damaged', label: 'Damage a pallet', inside: true }, { kind: 'lot_expired', label: 'Expire a lot', inside: true }, { kind: 'bin_miscounted', label: 'Miscount a position', inside: true }];
 /** Opens a building on one of its lists. */
 function goInside(siteId: string, tab: OpsTab) {
@@ -146,7 +146,7 @@ function LiveControl() {
               {[1, 4, 10].map((s) => <Button key={s} className="flex-1" aria-pressed={speed === s} variant={speed === s ? 'primary' : 'secondary'} onClick={() => setSpeed.mutate({ speed: s })}>{s}×</Button>)}
             </div>
           </div>
-          <div><p className="mb-1.5 text-sm font-bold">Cause a problem at {siteId ?? sites[0]?.id}</p><div className="grid grid-cols-2 gap-1.5">{incidents.map((i) => <Button key={i.kind} disabled={incident.isPending} onClick={() => incident.mutate(i.kind)}>{i.label}</Button>)}</div></div>
+          <div><p className="mb-1.5 text-sm font-bold">{sites.length > 1 ? `Cause a problem at ${siteId ?? sites[0]?.id}` : 'Cause a problem'}</p><div className="grid grid-cols-2 gap-1.5">{incidents.map((i) => <Button key={i.kind} disabled={incident.isPending} onClick={() => incident.mutate(i.kind)}>{i.label}</Button>)}</div></div>
           {confirm ? <div className="flex gap-1.5"><Button variant="danger" className="flex-1" disabled={reset.isPending} onClick={() => { reset.mutate(undefined); setConfirm(false); }}>Discard and restore</Button><Button onClick={() => setConfirm(false)}>Keep</Button></div>
             : <Button className="w-full" onClick={() => setConfirm(true)}>Restore original data</Button>}
         </div>
@@ -158,6 +158,7 @@ function LiveControl() {
 function Alerts() {
   const alerts = Object.values(useRows('alert')).sort((a, b) => b.openedAt.localeCompare(a.openedAt)), fresh = alerts.filter((a) => !a.ackedAt).length;
   const select = useStore((s) => s.select), openSite = useStore((s) => s.openSite), operator = useCan('operator');
+  const sites = useStore((s) => s.sites);
   const ack = useCommand((id: string) => post(`alerts/${id}/ack`), () => 'Marked as seen');
   return (
     <Popover label={`Alerts, ${fresh} new`} className="rounded-lg" width="w-96" trigger={() => (
@@ -170,7 +171,7 @@ function Alerts() {
           {alerts.map((a) => (
             <div key={a.id} className={cx('flex items-start gap-2 rounded-lg p-2 hover:bg-sunken', a.ackedAt && 'opacity-65')}>
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { if (a.kind === 'stock_expired' || a.kind === 'face_low') goInside(a.siteId, 'control'); else if (a.entity.type === 'site') openSite(a.entity.id); else select({ type: a.entity.type as SelectionType, id: a.entity.id }); close(); }}>
-                <span className="flex items-center gap-2"><Badge tone={severityTone[a.severity]}>{a.siteId}</Badge><span className="truncate text-sm font-semibold">{a.title}</span></span>
+                <span className="flex items-center gap-2"><Badge tone={severityTone[a.severity]}>{sites.length > 1 ? a.siteId : { info: 'Note', warning: 'Warning', critical: 'Urgent' }[a.severity]}</Badge><span className="truncate text-sm font-semibold">{a.title}</span></span>
                 <span className="mt-0.5 block text-xs text-ink-2">{time(a.openedAt)} · {a.detail}</span>
               </button>
               {operator && !a.ackedAt && <Button small onClick={() => ack.mutate(a.id)}>Seen</Button>}

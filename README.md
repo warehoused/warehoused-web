@@ -2,20 +2,23 @@
 
 Interactive 3D warehouse dashboard. Every figure and every moving vehicle comes from the [Warehoused API](https://github.com/warehoused/warehoused-api).
 
-![A warehouse yard with trucks at the docks](docs/yard.png)
+![A food warehouse with trucks at its docks](docs/yard.png)
 
-Press `I` to look inside a building. Every rack position on screen is a position in the database.
+Press `I` to look inside. The dry, cooler and freezer areas each have 10 aisles, 20 bays on each side and 6 levels, 7,200 positions in all. Every rack position on screen is a position in the database.
 
-![Inside a building: racks in dry, cooler and frozen areas](docs/inside.png)
+![Inside the freezer: racks, staging lanes and staff at work](docs/inside.png)
 
-- **Temperature areas:** each building has dry, cooler and frozen aisles. Products are only stored in a matching area
+- **Position codes:** `FL0106` is area F, aisle L, bay 1, level 6
+- **Temperature areas:** each area has its own docks, racks and team. One is shown in full at a time, the others in less detail
+- **Staff:** selectors pick loose cases with pallet jacks that hold one or three pallets, packers wrap them, dock workers load and unload, and forklifts only put away and bring full pallets
 - **Receiving:** deliveries are unloaded, counted and put away. Shortages, overages, damaged and missing pallets wait for a decision
 - **Loading:** goods are picked to a lane first, and the truck is called when they are ready
 - **Movements:** every pallet and position has a history of what moved, when, why and by whom
 - **Cycle counts:** fast-moving positions are counted more often, and anyone may ask for a count. The counter does not see the expected number. Small differences are corrected, large ones need a second count and a manager
-- **Case picking:** some orders need loose cases. Pallet jacks collect them from ground-level pick faces, which are refilled before they run out
+- **Case picking:** most orders are loose cases. Selectors collect them from ground-level pick faces, which are refilled before they run out
+- **Food rules:** allergens never stand above goods without them, and strong smells stay away from goods that absorb them
 - **Damage and expiry:** the earliest expiry ships first. Damaged and expired goods are blocked at once, taken to quarantine, and released, returned or written off
-- **Aisle setup:** managers change the area, levels, preferred products or close an aisle. Changes that would strand stock are refused
+- **Aisle setup:** managers change the levels or preferred products of an aisle, or close it. Changes that would strand stock are refused
 
 ## Run the demo
 
@@ -33,7 +36,7 @@ Run `pnpm install` in each one, then in `warehoused-web`:
 pnpm demo
 ```
 
-The sign-in page lists four accounts with generated passwords: viewer, operator (two sites only), manager and admin. `pnpm demo --fresh` starts over with new data and passwords. `API_PORT` and `WEB_PORT` change the ports.
+The sign-in page lists four accounts with generated passwords: viewer, operator, manager and admin. `pnpm demo --fresh` starts over with new data and passwords. `API_PORT` and `WEB_PORT` change the ports.
 
 ### With Docker
 
@@ -62,10 +65,10 @@ The sign-in page shows all four accounts to every visitor, and they share one ya
 | Input | Action |
 |---|---|
 | Drag / right-drag / scroll | Pan / rotate / zoom |
-| Click | Select a truck, forklift, pallet, bay or building |
+| Click | Select a truck, person, vehicle, pallet, dock or building |
 | `/` | Search |
-| `1` to `5`, `0` | Open a site, or the whole network |
-| `F` | Follow the selected vehicle |
+| `1` to `9`, `0` | Open a site, or the whole network |
+| `F` | Follow the selected person or vehicle |
 | `I` | Look inside the building, and back out |
 | `H`, `Esc` | Whole site, clear selection |
 

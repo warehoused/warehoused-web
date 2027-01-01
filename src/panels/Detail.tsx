@@ -1,15 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Crosshair, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { AREA_INFO, placeName, type DockDto, type ForkliftDto, type PalletDto, type ShipmentDto, type Suggestion, type TruckDto } from '@warehoused/contracts';
+import { AREA_INFO, dockHall, placeName, siteLayout, YARD_SLOTS, type DockDto, type ForkliftDto, type PalletDto, type ShipmentDto, type Suggestion, type TruckDto } from '@warehoused/contracts';
 import { Badge, Button, cx, IconButton, KeyValue, LinkButton, Panel, Progress, type Tone } from '@warehoused/ui';
 import { api, post } from '../api/client';
 import { Thumb } from '../scene/Thumbs';
-import { bay, dateTime, dockStatus, equipmentName, forkliftStatus, minutesLeft, number, palletStatus, shipmentStatus, taskText, time, truckStatus } from '../state/format';
+import { dateTime, dockName, dockStatus, equipmentName, forkliftStatus, hallName, minutesLeft, number, onFoot, palletStatus, shipmentStatus, taskText, time, townOrSite, truckStatus, withSite } from '../state/format';
 import { useCan, useClock, useCommand, useTelemetry } from '../state/hooks';
 import { useRows, useStore } from '../state/store';
 import { AisleDetail, AreaList, CountDetail, History, PlaceDetail, ReceiptDetail, useRequestCount } from './Storage';
 
+const slotName = (slot: number) => `Y-${String(slot + 1).padStart(2, '0')}`;
 export const version = (n: number) => ({ expectedVersion: n });
 
 export function Shell({ thumb, eyebrow, title, subtitle, status, children, vehicle }: { thumb: string; eyebrow: string; title: string; subtitle: string; status?: readonly [string, Tone]; children: ReactNode; vehicle?: boolean }) {
@@ -58,10 +59,10 @@ function SiteDetail({ id }: { id: string }) {
   const used = docks.filter((d) => d.status === 'occupied').length;
   const box = (label: string, value: ReactNode, bar?: ReactNode) => <div className="rounded-lg bg-sunken p-2"><p className="text-xs text-ink-2">{label}</p><p className="text-base font-bold tabular-nums">{value}</p>{bar}</div>;
   return (
-    <Shell thumb={`site:${id}`} eyebrow={`${id} · ${{ general: 'General storage', distribution: 'Distribution centre', cold: 'Cold storage', crossdock: 'Crossdock', automated: 'Automated hub' }[site.kind]}`} title={site.name} subtitle={site.address}>
+    <Shell thumb={`site:${id}`} eyebrow={withSite({ general: 'General storage', distribution: 'Distribution centre', cold: 'Cold storage', crossdock: 'Crossdock', automated: 'Automated hub' }[site.kind], id)} title={site.name} subtitle={site.address}>
       <div className="grid grid-cols-2 gap-1.5">
         {box('Pallets', <>{number(k.stockOnHand)}<span className="text-xs font-medium text-ink-2"> of {number(k.capacity)}</span></>, <Progress label="Fill level" value={k.stockOnHand} max={k.capacity} className="mt-1" />)}
-        {box('Bays in use', <>{used}<span className="text-xs font-medium text-ink-2"> of {docks.length}</span></>, <Progress label="Bays in use" value={used} max={docks.length} tone="good" className="mt-1" />)}
+        {box('Docks in use', <>{used}<span className="text-xs font-medium text-ink-2"> of {docks.length}</span></>, <Progress label="Docks in use" value={used} max={docks.length} tone="good" className="mt-1" />)}
         {box('Open shipments', k.openShipments)}{box('Delivered, 24 h', k.deliveredToday)}
       </div>
       <Button variant={inside ? 'secondary' : 'primary'} className="mt-2 w-full" onClick={() => setInside(!inside)}>{inside ? 'Back to the yard' : 'Look inside'}</Button>
@@ -71,7 +72,7 @@ function SiteDetail({ id }: { id: string }) {
           <li key={l.skuId} className="flex items-center gap-2 py-1"><Thumb name={`pallet:${l.look}`} size={26} /><span className="min-w-0 flex-1 truncate text-[13px]">{l.sku}</span><span className="text-[13px] font-semibold tabular-nums">{number(l.pallets)}</span><Badge tone={l.status === 'in_stock' ? 'good' : l.status === 'low' ? 'warn' : 'bad'} className="w-17 justify-center">{l.status === 'in_stock' ? 'In stock' : l.status === 'low' ? 'Low' : 'Out'}</Badge></li>
         ))}</ul>
       </Section>
-      <Section title="Equipment">
+      <Section title="Staff">
         <ul>{forklifts.map((f) => <li key={f.id}><button type="button" onClick={() => select({ type: 'forklift', id: f.id })} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[13px] hover:bg-sunken"><span className="w-11 font-bold">{f.id}</span><span className="min-w-0 flex-1 truncate text-ink-2">{f.taskId && tasks[f.taskId] ? taskText(tasks[f.taskId]!) : f.operator}</span><Badge tone={forkliftStatus[f.status][1]}>{forkliftStatus[f.status][0]}</Badge></button></li>)}</ul>
       </Section>
     </Shell>
@@ -86,39 +87,39 @@ function HoldButton({ s }: { s: ShipmentDto }) {
 function TruckDetail({ truck: t }: { truck: TruckDto }) {
   const live = useTelemetry(t.id), clock = useClock(), operator = useCan('operator'), select = useStore((s) => s.select);
   const visit = Object.values(useRows('visit')).find((v) => v.truckId === t.id), s = useRows('shipment')[t.shipmentId ?? ''];
-  const assign = useCommand((dockId: string) => post(`trucks/${t.id}/dock`, { dockId, ...version(visit!.version) }), (_, d) => `${t.id} is going to ${bay(d)}`);
+  const assign = useCommand((dockId: string) => post(`trucks/${t.id}/dock`, { dockId, ...version(visit!.version) }), (_, d) => `${t.id} is going to ${dockName(d)}`);
   const left = minutesLeft(live?.eta, clock), docked = visit?.state === 'docked';
   return (
     <Shell vehicle thumb={`truck:${t.carrier}`} eyebrow={t.carrier} title={t.id} subtitle={`${t.driver} · ${t.plate}`} status={s?.held ? ['On hold', 'warn'] : truckStatus[t.status]}>
       {docked && <div className="mb-1 flex items-center gap-2"><Progress label="Pallets handled" value={visit.done} max={visit.total} tone="good" className="flex-1" /><span className="text-xs font-semibold tabular-nums">{visit.done}/{visit.total}</span></div>}
       <KeyValue rows={[
-        ...(s ? [['Shipment', <LinkButton key="s" onClick={() => select({ type: 'shipment', id: s.id })}>{s.id}</LinkButton>], ['Customer', s.customer], ['Route', `${s.origin} to ${s.destination}`], ['Due', time(s.dueAt)]] as [string, ReactNode][] : []),
+        ...(s ? [['Shipment', <LinkButton key="s" onClick={() => select({ type: 'shipment', id: s.id })}>{s.id}</LinkButton>], ['Customer', s.customer], ['Route', `${townOrSite(s.origin)} to ${townOrSite(s.destination)}`], ['Due', time(s.dueAt)]] as [string, ReactNode][] : []),
         [docked ? 'Done in' : 'Next stop in', left ?? 'Waiting'], ['Speed', `${Math.round(live?.v ?? 0)} km/h`],
-        ['Bay', visit?.dockId ? <LinkButton key="d" onClick={() => select({ type: 'dock', id: visit.dockId! })}>{bay(visit.dockId)}, {visit.siteId}</LinkButton> : visit ? 'None yet' : t.siteId ?? 'Off site'],
+        ['Dock', visit?.dockId ? <LinkButton key="d" onClick={() => select({ type: 'dock', id: visit.dockId! })}>{withSite(dockName(visit.dockId), visit.siteId)}</LinkButton> : visit ? 'None yet' : t.siteId ?? 'Off site'],
         ...(s ? [['Cargo', `${s.pallets} pallets · ${(s.weightKg / 1000).toFixed(1)} t`]] as [string, ReactNode][] : []),
       ]} />
-      {operator && visit && (visit.state === 'queued' || visit.state === 'assigned') && <Section title={visit.state === 'queued' ? 'Assign a bay' : 'Change the bay'}><Suggestions path={`trucks/${t.id}/dock-suggestions`} label={bay} action="Send" busy={assign.isPending} onPick={(id) => assign.mutate(id)} /></Section>}
+      {operator && visit && (visit.state === 'queued' || visit.state === 'assigned') && <Section title={visit.state === 'queued' ? 'Assign a dock' : 'Change the dock'}><Suggestions path={`trucks/${t.id}/dock-suggestions`} label={dockName} action="Send" busy={assign.isPending} onPick={(id) => assign.mutate(id)} /></Section>}
       {operator && s && <div className="mt-3"><HoldButton s={s} /></div>}
     </Shell>
   );
 }
 function ForkliftDetail({ forklift: f }: { forklift: ForkliftDto }) {
   const live = useTelemetry(f.id), operator = useCan('operator'), select = useStore((s) => s.select), task = useRows('task')[f.taskId ?? ''], pallet = useRows('pallet')[task?.palletId ?? ''];
-  const docks = Object.values(useRows('dock')).filter((d) => d.siteId === f.siteId).sort((a, b) => a.index - b.index);
-  const dispatch = useCommand((dockId: string) => post(`forklifts/${f.id}/dispatch`, { dockId, ...version(f.version) }), (_, d) => `${f.id} now serves ${bay(d)}`);
-  const recall = useCommand(() => post(`forklifts/${f.id}/recall`, version(f.version)), () => `${f.id} is returning to its park`);
+  const docks = Object.values(useRows('dock')).filter((d) => d.siteId === f.siteId && dockHall(siteLayout(d.siteId), d.index).hall.code === f.hall).sort((a, b) => a.index - b.index);
+  const dispatch = useCommand((dockId: string) => post(`forklifts/${f.id}/dispatch`, { dockId, ...version(f.version) }), (_, d) => `${f.id} now serves ${dockName(d)}`);
+  const recall = useCommand(() => post(`forklifts/${f.id}/recall`, version(f.version)), () => `${f.id} is going back to base`);
   const b = live?.b ?? 0;
   return (
-    <Shell vehicle thumb={f.kind} eyebrow={`${equipmentName[f.kind]} · ${f.siteId}`} title={f.id} subtitle={`${f.operator} · ${f.model}`} status={forkliftStatus[f.status]}>
-      {f.kind !== 'checker' && <div className="mb-1 flex items-center gap-2"><Progress label="Battery" value={b} tone={b < 20 ? 'bad' : b < 40 ? 'warn' : 'good'} className="flex-1" /><span className="text-xs font-semibold tabular-nums">{Math.round(b)}% battery</span></div>}
+    <Shell vehicle thumb={f.kind} eyebrow={withSite(`${equipmentName[f.kind]}, ${hallName(f.siteId, f.hall).toLowerCase()}`, f.siteId)} title={f.id} subtitle={onFoot(f.kind) ? f.operator : `${f.operator} · ${f.model}`} status={forkliftStatus[f.status]}>
+      {!onFoot(f.kind) && <div className="mb-1 flex items-center gap-2"><Progress label="Battery" value={b} tone={b < 20 ? 'bad' : b < 40 ? 'warn' : 'good'} className="flex-1" /><span className="text-xs font-semibold tabular-nums">{Math.round(b)}% battery</span></div>}
       <KeyValue rows={[
         ['Task', task ? taskText(task) : 'None'], ['Pallet', task ? <LinkButton key="p" onClick={() => select({ type: 'pallet', id: task.palletId })}>{pallet?.sku ?? task.palletId}</LinkButton> : 'None'],
-        ['Speed', `${(live?.v ?? 0).toFixed(1)} km/h`], ['Moves so far', f.movesToday], ...(f.kind === 'forklift' ? [['Assigned bay', f.dockId ? bay(f.dockId) : 'Any']] as [string, ReactNode][] : []),
+        ['Speed', `${(live?.v ?? 0).toFixed(1)} km/h`], ['Moves so far', f.movesToday], ...(f.kind === 'dock' ? [['Assigned dock', f.dockId ? dockName(f.dockId) : 'Any']] as [string, ReactNode][] : []),
       ]} />
-      {operator && f.kind !== 'checker' && f.status !== 'fault' && (
-        <Section title={f.kind === 'forklift' ? 'Send to a bay' : 'Work'}>
-          {f.kind === 'forklift' && <div className="flex gap-1.5">{docks.map((d) => <Button key={d.id} className="flex-1" aria-label={`Send to ${d.name}`} variant={f.dockId === d.id ? 'primary' : 'secondary'} disabled={dispatch.isPending || f.dockId === d.id} onClick={() => dispatch.mutate(d.id)}>{d.index + 1}</Button>)}</div>}
-          <Button className="mt-1.5 w-full" disabled={recall.isPending || f.status === 'recalled' || f.status === 'charging'} onClick={() => recall.mutate(undefined)}>Recall to park</Button>
+      {operator && !onFoot(f.kind) && f.status !== 'fault' && (
+        <Section title={f.kind === 'dock' ? 'Send to a dock' : 'Work'}>
+          {f.kind === 'dock' && <div className="flex gap-1.5">{docks.map((d) => <Button key={d.id} className="flex-1" aria-label={`Send to ${d.name}`} variant={f.dockId === d.id ? 'primary' : 'secondary'} disabled={dispatch.isPending || f.dockId === d.id} onClick={() => dispatch.mutate(d.id)}>{d.index + 1}</Button>)}</div>}
+          <Button className="mt-1.5 w-full" disabled={recall.isPending || f.status === 'recalled' || f.status === 'charging'} onClick={() => recall.mutate(undefined)}>Recall to base</Button>
         </Section>
       )}
     </Shell>
@@ -129,13 +130,13 @@ function DockDetail({ dock: d }: { dock: DockDto }) {
   const dispatch = useCommand((id: string) => post(`forklifts/${id}/dispatch`, { dockId: d.id, ...version(forklifts[id]!.version) }), (_, id) => `${id} now serves ${d.name}`);
   const crew = Object.values(forklifts).filter((f) => f.dockId === d.id).map((f) => f.id);
   return (
-    <Shell thumb={`site:${d.siteId}`} eyebrow={d.siteId} title={d.name} subtitle="Loading bay" status={dockStatus[d.status]}>
+    <Shell thumb={`site:${d.siteId}`} eyebrow={withSite(hallName(d.siteId, dockHall(siteLayout(d.siteId), d.index).hall.code), d.siteId)} title={d.name} subtitle="Loading dock" status={dockStatus[d.status]}>
       <KeyValue rows={[
         ['Truck', d.truckId ? <LinkButton key="t" onClick={() => select({ type: 'truck', id: d.truckId! })}>{d.truckId}</LinkButton> : 'None'],
-        ['Progress', visit ? `${visit.done} of ${visit.total} pallets` : 'Nothing to handle'], ['Assigned forklifts', crew.join(', ') || 'Any free one'],
+        ['Progress', visit ? `${visit.done} of ${visit.total} pallets` : 'Nothing to handle'], ['Assigned workers', crew.join(', ') || 'Any free one'],
         ...(d.blockedUntil ? [['Opens again', time(d.blockedUntil)]] as [string, ReactNode][] : []),
       ]} />
-      {operator && d.status !== 'blocked' && <Section title="Send a forklift here"><Suggestions path={`docks/${d.id}/forklift-suggestions`} label={(x) => x} action="Send" busy={dispatch.isPending} onPick={(id) => dispatch.mutate(id)} /></Section>}
+      {operator && d.status !== 'blocked' && <Section title="Send a dock worker here"><Suggestions path={`docks/${d.id}/forklift-suggestions`} label={(x) => x} action="Send" busy={dispatch.isPending} onPick={(id) => dispatch.mutate(id)} /></Section>}
     </Shell>
   );
 }
@@ -183,7 +184,7 @@ function PalletDetail({ id }: { id: string }) {
   const live = useRows('pallet')[id], pallets = useRows('pallet'), operator = useCan('operator'), [slot, setSlot] = useState<number | null>(null);
   const { data, error } = useQuery({ queryKey: ['pallet', id], queryFn: () => api<PalletDto>(`pallets/${id}`), refetchInterval: 5000 });
   const p = live && (!data || live.version >= data.version) ? live : data;
-  const move = useCommand((to: number | 'storage') => post(`pallets/${id}/move`, { to, ...version(p!.version) }), (_, to) => (to === 'storage' ? 'A forklift will take it to storage' : `A forklift will bring it to slot S${Number(to) + 1}`));
+  const move = useCommand((to: number | 'storage') => post(`pallets/${id}/move`, { to, ...version(p!.version) }), (_, to) => (to === 'storage' ? 'A dock worker will take it inside' : `A dock worker will bring it to ${slotName(Number(to))}`));
   if (!p) return <Shell thumb="pallet:carton" eyebrow="Pallet" title={id} subtitle={error ? error.message : 'Loading…'}>{null}</Shell>;
   const taken = new Set(Object.values(pallets).filter((x) => x.siteId === p.siteId && x.slot !== null).map((x) => x.slot));
   return (
@@ -195,7 +196,7 @@ function PalletDetail({ id }: { id: string }) {
       {operator && !p.counting && (p.status === 'stored' || p.status === 'received') && <PutawayChoice p={p} />}
       {operator && !p.counting && p.area === 'dry' && (p.status === 'stored' || p.status === 'staged') && (
         <Section title="Move to a yard slot">
-          <div className="grid grid-cols-9 gap-1">{Array.from({ length: 9 }, (_, i) => <button key={i} type="button" aria-label={`Slot S${i + 1}${taken.has(i) ? ', taken' : ''}`} aria-pressed={slot === i} disabled={taken.has(i)} onClick={() => setSlot(i)} className={cx('h-8 rounded-md text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-3', slot === i ? 'bg-brand text-white' : 'bg-sunken hover:bg-brand-soft')}>{i + 1}</button>)}</div>
+          <div className="grid grid-cols-9 gap-1">{Array.from({ length: YARD_SLOTS }, (_, i) => <button key={i} type="button" aria-label={`Slot ${slotName(i)}${taken.has(i) ? ', taken' : ''}`} aria-pressed={slot === i} disabled={taken.has(i)} onClick={() => setSlot(i)} className={cx('h-8 rounded-md text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-3', slot === i ? 'bg-brand text-white' : 'bg-sunken hover:bg-brand-soft')}>{i + 1}</button>)}</div>
           <div className="mt-1.5 flex gap-1.5"><Button variant="primary" className="flex-1" disabled={slot === null || taken.has(slot) || move.isPending} onClick={() => move.mutate(slot!)}>Move</Button>{p.status === 'staged' && <Button className="flex-1" disabled={move.isPending} onClick={() => move.mutate('storage')}>Back to storage</Button>}</div>
         </Section>
       )}
@@ -210,7 +211,7 @@ function ShipmentDetail({ id }: { id: string }) {
   if (!s) return <Shell thumb="pallet:carton" eyebrow="Shipment" title={id} subtitle={error ? error.message : 'Loading…'}>{null}</Shell>;
   return (
     <Shell thumb={`truck:${s.carrier}`} eyebrow="Shipment" title={s.id} subtitle={s.customer} status={s.held ? ['On hold', 'warn'] : shipmentStatus[s.status]}>
-      <KeyValue rows={[['From', s.origin], ['To', s.destination], ['Truck', s.status === 'delivered' ? s.truckId : <LinkButton key="t" onClick={() => select({ type: 'truck', id: s.truckId })}>{s.truckId}</LinkButton>], ['Cargo', `${s.pallets} pallets · ${number(Math.round(s.weightKg))} kg`], ['Due', dateTime(s.dueAt)], ['Confirmed', dateTime(s.confirmedAt)], ['Departed', dateTime(s.departedAt)], ['Delivered', dateTime(s.deliveredAt)]]} />
+      <KeyValue rows={[['From', townOrSite(s.origin)], ['To', townOrSite(s.destination)], ['Truck', s.status === 'delivered' ? s.truckId : <LinkButton key="t" onClick={() => select({ type: 'truck', id: s.truckId })}>{s.truckId}</LinkButton>], ['Cargo', `${s.pallets} pallets · ${number(Math.round(s.weightKg))} kg`], ['Due', dateTime(s.dueAt)], ['Confirmed', dateTime(s.confirmedAt)], ['Departed', dateTime(s.departedAt)], ['Delivered', dateTime(s.deliveredAt)]]} />
       {pallets.length > 0 && <Section title="Pallets"><ul className="divide-y divide-line">{pallets.map((p) => <li key={p.id} className="flex justify-between gap-2 py-1 text-[13px]"><LinkButton onClick={() => select({ type: 'pallet', id: p.id })}>{p.id}</LinkButton><span className="truncate text-ink-2">{p.sku}</span></li>)}</ul></Section>}
       {operator && <div className="mt-3"><HoldButton s={s} /></div>}
     </Shell>
